@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
   Text,
+  TouchableOpacity,
   View,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import { Mail, UserPlus, Users as UsersIcon } from 'lucide-react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { Mail, Pencil, UserPlus, Users as UsersIcon } from 'lucide-react-native';
 import { api } from '../services/api';
 import { Badge, Button, Card, EmptyState, ErrorState, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
@@ -20,6 +21,7 @@ interface User {
   username: string;
   email: string;
   role: string;
+  branchId: number;
   createdAt: string;
 }
 
@@ -32,7 +34,7 @@ export default function UsersScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     try {
       // Server scopes the list by role: non-admins only ever receive their own row
       const qs = user?.id ? `?userId=${user.id}` : '';
@@ -45,9 +47,9 @@ export default function UsersScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [user?.id]);
 
-  useEffect(() => { fetchUsers(); }, [user?.id]);
+  useFocusEffect(useCallback(() => { fetchUsers(); }, [fetchUsers]));
 
   if (loading)
     return (
@@ -101,6 +103,16 @@ export default function UsersScreen() {
                 </View>
               </View>
               <Badge label={item.role} variant="outline" />
+              {/* Admins can edit anyone; cashiers only their own row */}
+              {isAdmin || item.id === user?.id ? (
+                <TouchableOpacity
+                  style={styles.editBtn}
+                  onPress={() => (navigation as any).navigate('EditUser', { user: item })}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Pencil size={16} color={Theme.primary} />
+                </TouchableOpacity>
+              ) : null}
             </View>
           </Card>
         )}
@@ -113,6 +125,12 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Theme.muted },
   userRow: { flexDirection: 'row', alignItems: 'center' },
+  editBtn: {
+    marginLeft: 8,
+    padding: 8,
+    borderRadius: Theme.radius,
+    backgroundColor: Theme.primaryLight,
+  },
   avatar: {
     width: 40, height: 40, borderRadius: Theme.radius, backgroundColor: Theme.gray100,
     alignItems: 'center', justifyContent: 'center',

@@ -93,7 +93,7 @@ async function seed() {
         email: 'peter@sneakerlounge.com',
         passwordHash: staffPasswordHash,
         branchId: insertedBranches[0].id,
-        role: 'Staff',
+        role: 'Cashier',
       },
       {
         username: 'mary_phiri',

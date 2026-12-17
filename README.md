@@ -84,9 +84,9 @@ When seeded with `pnpm db:seed`, the following accounts are ready to use:
 | Role | Username | Password | Email |
 | :--- | :--- | :--- | :--- |
 | **Admin** | `admin` | `admin123` | `admin@farmdiary.com` |
-| **Staff** | `chimwemwe_banda` | `staff123` | `chimwemwe@farmdiary.com` |
-| **Staff** | `kondwani_phiri` | `staff123` | `kondwani@farmdiary.com` |
-| **Staff** | `talandira_tembo` | `staff123` | `talandira@farmdiary.com` |
+| **Cashier** | `chimwemwe_banda` | `staff123` | `chimwemwe@farmdiary.com` |
+| **Cashier** | `kondwani_phiri` | `staff123` | `kondwani@farmdiary.com` |
+| **Cashier** | `talandira_tembo` | `staff123` | `talandira@farmdiary.com` |
 
 ---
 

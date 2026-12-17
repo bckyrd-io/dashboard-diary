@@ -84,21 +84,11 @@ export async function POST(req: Request) {
         await deductStock(tx, Number(item.itemId), Number(item.quantity));
       }
 
-      // Check for low stock and create notifications
+      // Preserve the existing admin-facing database alert behavior.
       for (const item of items) {
-        const itemData = await tx
-          .select()
-          .from(itemsTable)
-          .where(eq(itemsTable.id, Number(item.itemId)))
-          .limit(1);
-
+        const itemData = await tx.select().from(itemsTable).where(eq(itemsTable.id, Number(item.itemId))).limit(1);
         if (itemData[0] && itemData[0].reorderThreshold && itemData[0].quantity <= itemData[0].reorderThreshold) {
-          // Get admin users to notify
-          const admins = await tx
-            .select()
-            .from(usersTable)
-            .where(eq(usersTable.role, 'admin'));
-
+          const admins = await tx.select().from(usersTable).where(eq(usersTable.role, 'admin'));
           for (const admin of admins) {
             await tx.insert(notificationsTable).values({
               userId: admin.id,

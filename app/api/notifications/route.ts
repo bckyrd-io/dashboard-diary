@@ -1,19 +1,18 @@
 import { db } from '../../../drizzle/db';
-import { notificationsTable } from '../../../drizzle/db/schema';
+import { notificationsTable, usersTable } from '../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { eq, and, SQL } from 'drizzle-orm';
+import { getSessionUserId } from '../../../lib/auth';
 
 export async function GET(req: Request) {
   try {
+    const userId = getSessionUserId(req);
+    if (!userId) return NextResponse.json({ success: false, message: 'Authentication required' }, { status: 401 });
     const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('user_id');
     const unreadOnly = searchParams.get('unread_only');
 
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [eq(notificationsTable.userId, userId)];
 
-    if (userId) {
-      conditions.push(eq(notificationsTable.userId, Number(userId)));
-    }
     if (unreadOnly === 'true') {
       conditions.push(eq(notificationsTable.isRead, false));
     }
@@ -30,10 +29,15 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = await req.json();
-  const { userId, type, title, body: notificationBody, relatedEventId, relatedItemId } = body;
-
   try {
+    const requesterId = getSessionUserId(req);
+    if (!requesterId) return NextResponse.json({ success: false, message: 'Authentication required' }, { status: 401 });
+    const requester = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
+    if (!requester.length || requester[0].role.trim().toLowerCase() !== 'admin') {
+      return NextResponse.json({ success: false, message: 'Admin access required' }, { status: 403 });
+    }
+    const body = await req.json();
+    const { userId, type, title, body: notificationBody, relatedEventId, relatedItemId } = body;
     const newNotification = await db
       .insert(notificationsTable)
       .values({

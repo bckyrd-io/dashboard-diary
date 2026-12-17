@@ -4,6 +4,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { getEffectiveServerUrl } from '../config/serverUrl';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 function resolveDevFallback(): string {
   const hostUri =
@@ -78,12 +79,14 @@ export async function rawRequest<T>(
 
   let response: Response;
   try {
+    const token = await AsyncStorage.getItem('authToken');
     response = await fetch(url, {
+      ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options?.headers ?? {}),
       },
-      ...options,
       signal: controller.signal,
     });
   } catch (error) {

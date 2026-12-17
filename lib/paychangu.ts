@@ -271,18 +271,10 @@ export async function fulfillPayment(chargeId: string) {
         await deductStock(tx, Number(item.itemId), Number(item.quantity));
       }
 
-      // Low-stock notifications (same behaviour as /api/checkout)
+      // Preserve the existing admin-facing database alert behavior.
       for (const item of items) {
-        const itemData = await tx
-          .select()
-          .from(itemsTable)
-          .where(eq(itemsTable.id, Number(item.itemId)))
-          .limit(1);
-        if (
-          itemData[0] &&
-          itemData[0].reorderThreshold &&
-          itemData[0].quantity <= itemData[0].reorderThreshold
-        ) {
+        const itemData = await tx.select().from(itemsTable).where(eq(itemsTable.id, Number(item.itemId))).limit(1);
+        if (itemData[0] && itemData[0].reorderThreshold && itemData[0].quantity <= itemData[0].reorderThreshold) {
           const admins = await tx.select().from(usersTable).where(eq(usersTable.role, 'admin'));
           for (const admin of admins) {
             await tx.insert(notificationsTable).values({

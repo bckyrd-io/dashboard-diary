@@ -337,7 +337,7 @@ export async function getNotifications(filters: {
 export async function getPerformance(userId?: number | null) {
   const db = await getOfflineDb();
   const params: unknown[] = [];
-  let where = `u.role = 'Staff'`;
+  let where = `u.role <> 'admin'`;
 
   if (userId) {
     where += ' AND u.id = ?';

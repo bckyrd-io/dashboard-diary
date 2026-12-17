@@ -247,13 +247,13 @@ What it does:
 - Logs users in with username/password
 - Stores session state locally
 - Restricts navigation and screens according to role (admin or staff)
-- Lets admins create branches and users from the app, including choosing the new user's role (Staff, Cashier, or Admin)
+- Lets admins create branches and users from the app, including choosing the new user's role (Cashier or Admin)
 
 How it is implemented:
 - `dashboard-mobile/src/context/AuthContext.tsx`
 - `dashboard-mobile/src/navigation/AppNavigator.tsx`
 - `dashboard-mobile/src/screens/AddBranchScreen.tsx` → `POST /api/branches`
-- `dashboard-mobile/src/screens/AddUserScreen.tsx` → `POST /api/users` (role chips: Staff / Cashier / Admin)
+- `dashboard-mobile/src/screens/AddUserScreen.tsx` → `POST /api/users` (role chips: Cashier / Admin)
 
 Implementation notes:
 - Every role shares the same navigation menu: Dashboard, Items, Checkout, Branches, Schedule, Performance, Users, and Settings. The drawer is composed from a single shared list in `AppNavigator.tsx`.
@@ -263,7 +263,7 @@ Implementation notes:
 - Branches and Users are viewable by every role; only admins can create branches or users.
 - The Users screen is data-scoped as well as menu-scoped: the mobile app requests `/api/users?userId=…` and the API resolves the role server-side — admins get the full user list, staff/cashier get only their own row (unknown ids get nothing). The API also never returns password hashes.
 - The Performance (Staff Accountability) screen is scoped the same way: staff/cashier users only see their own employee card and activity timeline; admins see all staff cards. A staff user's own card is auto-created if they have no employee record yet.
-- The role selected when creating a user is validated server-side against the allowed roles (admin, Staff, Cashier) and defaults to Staff; it drives what data the user's dashboard will show.
+- The role selected when creating a user is validated server-side against the allowed roles (admin, Cashier) and defaults to Cashier; it drives what data the user's dashboard will show.
 - The users list already displays each user's role.
 
 ## Mobile feature summary by role
@@ -272,7 +272,6 @@ Implementation notes:
 |------|----------------|
 | Admin | Same menu as all roles, plus the ability to add branches and users (the add buttons and add screens are admin-only); sees all users and all staff performance cards; exports/imports JSON server backups from Settings |
 | Cashier | Full menu (Dashboard, Items, Checkout, Branches, Schedule, Performance, Users, Settings); dashboard, users list, and performance screen all show only their own data; cannot add branches/users |
-| Staff | Full menu (Dashboard, Items, Checkout, Branches, Schedule, Performance, Users, Settings); dashboard, users list, and performance screen all show only their own data (assigned activities only); cannot add branches/users |
 
 ## Known product limitations
 - The app is mobile-first and does not yet provide a full production-grade remote push notification system.

@@ -22,6 +22,7 @@ import EventDetailScreen from '../screens/EventDetailScreen';
 import ScheduleScreen from '../screens/ScheduleScreen';
 import UsersScreen from '../screens/UsersScreen';
 import AddUserScreen from '../screens/AddUserScreen';
+import EditUserScreen from '../screens/EditUserScreen';
 import StaffScreen from '../screens/StaffScreen';
 import StaffActivityScreen from '../screens/StaffActivityScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -41,6 +42,8 @@ import {
   Tag,
   Users,
   PanelLeft,
+  NotebookIcon,
+  BellDot,
 } from 'lucide-react-native';
 
 
@@ -54,18 +57,18 @@ type NavItem = {
   Icon: ComponentType<{ size?: number; color?: string }>;
 };
 
-// Every role (admin, Cashier, Staff) gets the SAME full menu.
+// Every role (admin, Cashier) gets the SAME full menu.
 // Data-level scoping still applies: non-admin users only receive their own
 // scoped data from the dashboard API, but the menu entries themselves are shared.
 const menuItems: NavItem[] = [
-  { name: 'Dashboard', label: 'Dashboard', component: DashboardScreen, Icon: LayoutDashboard },
+  { name: 'Users', label: 'Create Users', component: UsersScreen, Icon: Users },
   { name: 'Items', label: 'Items', component: ItemsScreen, Icon: Tag },
-  { name: 'Checkout', label: 'Checkout', component: CheckoutScreen, Icon: CreditCard },
-  { name: 'Branches', label: 'Branches', component: BranchesScreen, Icon: Building },
-  { name: 'Schedule', label: 'Schedule', component: ScheduleScreen, Icon: CalendarDays },
+  { name: 'Checkout', label: 'Sales Checkout', component: CheckoutScreen, Icon: CreditCard },
   { name: 'Staff', label: 'Performance', component: StaffScreen, Icon: BarChart3 },
-  { name: 'Users', label: 'Users', component: UsersScreen, Icon: Users },
-  { name: 'Settings', label: 'Settings', component: SettingsScreen, Icon: Settings },
+  { name: 'Schedule', label: 'Schedule Notification ', component: ScheduleScreen, Icon: BellDot},
+  { name: 'Branches', label: 'Inventory Transfer', component: BranchesScreen, Icon: Building },
+  { name: 'Dashboard', label: 'Reports', component: DashboardScreen, Icon: LayoutDashboard },
+  { name: 'Settings', label: 'Offline Settings', component: SettingsScreen, Icon: Settings }
 ];
 
 function DrawerMenu({
@@ -79,8 +82,8 @@ function DrawerMenu({
       contentContainerStyle={{ flex: 1, paddingTop: 8 }}
     >
       <View style={styles.drawerHeader}>
-        <Text style={styles.drawerTitle}>The Sneaker Lounge</Text>
-        <Text style={styles.drawerSub}>Mobile Retail Store Erp</Text>
+        <Text style={styles.drawerTitle}>Mobile Retail System</Text>
+        <Text style={styles.drawerSub}>The Sneaker Lounge Mw</Text>
       </View>
       {menuItems.map(({ name, label, Icon }) => (
         <DrawerItem
@@ -165,6 +168,8 @@ export default function AppNavigator() {
       </Stack.Screen>
       {user.role === 'admin' && <Stack.Screen name="AddBranch" component={AddBranchScreen} />}
       {user.role === 'admin' && <Stack.Screen name="AddUser" component={AddUserScreen} />}
+      {/* Edit is available to everyone: admins edit any user, cashiers their own */}
+      <Stack.Screen name="EditUser" component={EditUserScreen} />
       <Stack.Screen name="ItemDetail" component={ItemDetailScreen} />
       <Stack.Screen name="BranchStock" component={BranchStockScreen} />
       <Stack.Screen name="AddItem" component={AddItemScreen} />

@@ -20,6 +20,7 @@ import { useOffline } from '../context/OfflineContext';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { ScreenHeader, Card } from '../components/ui';
+import { checkLowStockAndNotify } from '../services/lowStockBackgroundTask';
 
 type PaymentMethod = 'cash' | 'airtel_money' | 'tnm_mpamba';
 
@@ -94,6 +95,15 @@ export default function PaymentScreen() {
         }
       );
       if (result.success) {
+        if (user?.id) {
+          try {
+            await checkLowStockAndNotify(user.id);
+          } catch (notificationError) {
+            // A notification lookup must never turn a completed sale into a
+            // failed payment; the background check can retry later.
+            console.warn('Could not send low-stock notification after checkout:', notificationError);
+          }
+        }
         clearCart();
         setPaidResult({
           reference: reference || null,
@@ -182,6 +192,13 @@ export default function PaymentScreen() {
     setPayStatus(null);
 
     if (verdict === 'success') {
+      if (user?.id) {
+        try {
+          await checkLowStockAndNotify(user.id);
+        } catch (notificationError) {
+          console.warn('Could not send low-stock notification after mobile payment:', notificationError);
+        }
+      }
       clearCart();
       setPaidResult({ reference, amount: total });
       return;

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Dashboard Mobile",
+    "name": "Mobile Retail System",
     "slug": "dashboard-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -37,6 +37,7 @@
         }
       ],
       "expo-sqlite",
+      "expo-background-task",
       "expo-sharing",
       "expo-status-bar",
       [

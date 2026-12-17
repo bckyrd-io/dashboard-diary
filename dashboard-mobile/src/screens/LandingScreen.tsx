@@ -77,7 +77,7 @@ export default function LandingScreen() {
     helpRef.current?.measureLayout(
       relativeTo,
       (_x, y) => scrollRef.current?.scrollTo({ y: Math.max(y - 16, 0), animated: true }),
-      () => {}
+      () => { }
     );
   };
 
@@ -104,15 +104,14 @@ export default function LandingScreen() {
           {/* Hero Section */}
           <View style={styles.heroSection}>
             <View style={styles.logoContainer}>
-              <Text style={styles.logoLabel}>The Sneaker Lounge</Text>
-              <Text style={styles.logoText}>👟</Text>
+              <Text style={styles.logoLabel}>Mobile Retail System </Text>
             </View>
-
             <Text style={styles.description}>
-              The Sneaker Lounge Management System helps store admins manage users,
+              The Sneaker Lounge Mobile Retail System helps store admins manage users,
               process sales, track inventory, and analyze performance, while staff
-              can process checkouts, view schedules, and manage stock.
+              can process checkouts, view schedules notification, and manage stock.
             </Text>
+
 
             <View style={styles.buttonContainer}>
               <Button onPress={handleGetStarted} style={styles.primaryButton}>
@@ -130,10 +129,6 @@ export default function LandingScreen() {
           {/* Help Section */}
           <View style={styles.helpSection} ref={helpRef}>
             <Text style={styles.sectionTitle}>User Guide</Text>
-            <Text style={styles.sectionDescription}>
-              This guide provides an overview of system functionalities, installation
-              steps, and user roles.
-            </Text>
 
             {/* Admin Features */}
             <View style={styles.featureSection}>
@@ -151,7 +146,7 @@ export default function LandingScreen() {
 
             {/* Staff Features */}
             <View style={styles.featureSection}>
-              <Text style={styles.subsectionTitle}>Staff Features</Text>
+              <Text style={styles.subsectionTitle}>Cashier Features</Text>
               <Text style={styles.subsectionDescription}>
                 Store staff members have focused access to tools for daily operations,
                 processing sales, and managing inventory.

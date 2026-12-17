@@ -1,14 +1,23 @@
 import { db } from "../../../drizzle/db";
 import { performanceTable, eventsTable, usersTable, branchesTable } from "../../../drizzle/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { getSessionUserId } from "../../../lib/auth";
 
 export async function GET(req: Request) {
     try {
+        const requesterId = getSessionUserId(req);
+        if (!requesterId) return NextResponse.json({ success: false, message: "Authentication required" }, { status: 401 });
+        const requester = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
+        if (!requester.length) return NextResponse.json({ success: false, message: "User not found" }, { status: 401 });
+        const isAdmin = requester[0].role.trim().toLowerCase() === "admin";
         const url = new URL(req.url);
-        const userId = url.searchParams.get("userId");
+        const requestedUserId = url.searchParams.get("userId");
+        const targetUserId = requestedUserId
+            ? (isAdmin ? Number(requestedUserId) : requesterId)
+            : (isAdmin ? null : requesterId);
 
-        if (userId) {
+        if (targetUserId !== null) {
             const performances = await db
                 .select({
                     id: performanceTable.id,
@@ -29,8 +38,8 @@ export async function GET(req: Request) {
                 .leftJoin(eventsTable, eq(performanceTable.activityId, eventsTable.id))
                 .where(
                     and(
-                        eq(usersTable.id, Number(userId)),
-                        eq(usersTable.role, "Staff")
+                        eq(usersTable.id, targetUserId),
+                        ne(usersTable.role, "admin")
                     )
                 );
 
@@ -38,6 +47,7 @@ export async function GET(req: Request) {
                 status: 200,
             });
         } else {
+            if (!isAdmin) return NextResponse.json({ success: false, message: "Admin access required" }, { status: 403 });
             const performances = await db
                 .select({
                     id: performanceTable.id,
@@ -56,7 +66,7 @@ export async function GET(req: Request) {
                 ))
                 .leftJoin(branchesTable, eq(usersTable.branchId, branchesTable.id))
                 .leftJoin(eventsTable, eq(performanceTable.activityId, eventsTable.id))
-                .where(eq(usersTable.role, "Staff"));
+                .where(ne(usersTable.role, "admin"));
 
             return NextResponse.json({ success: true, performance: performances }, {
                 status: 200,

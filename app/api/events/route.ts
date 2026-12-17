@@ -132,10 +132,11 @@ export async function POST(req: Request) {
 
       // Calendar sync: dated events (today or future) show up on Schedule screens.
       // Skipped for sales — checkout creates those after payment and they're history.
-      if (eventType !== 'sale' && isSchedulable(date || new Date().toISOString().split('T')[0])) {
+      const eventDate = date || new Date().toISOString().split('T')[0];
+      if (isSchedulable(eventDate) && (eventType !== 'sale' || eventDate > new Date().toISOString().split('T')[0])) {
         await tx.insert(schedulesTable).values({
           activityId: inserted[0].id,
-          scheduledDate: date || new Date().toISOString().split('T')[0],
+          scheduledDate: eventDate,
           notificationMessage: `Upcoming: ${inserted[0].description}`,
         });
       }

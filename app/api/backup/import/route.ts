@@ -110,7 +110,7 @@ export async function POST(req: Request) {
       passwordHash: String(row.passwordHash),
       email: String(row.email),
       branchId: num(row.branchId) ?? undefined,
-      role: row.role ? String(row.role) : 'Staff',
+      role: String(row.role ?? '').trim().toLowerCase() === 'admin' ? 'admin' : 'Cashier',
       image: text(row.image),
       pushToken: text(row.pushToken),
       createdAt: toDate(row.createdAt) ?? undefined,

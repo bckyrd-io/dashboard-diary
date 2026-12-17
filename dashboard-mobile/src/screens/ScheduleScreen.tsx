@@ -14,6 +14,8 @@ import { api } from '../services/api';
 import { Card, EmptyState, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { sendLocalNotification } from '../services/notifications';
+import { useAuth } from '../context/AuthContext';
+import { checkLowStockAndNotify } from '../services/lowStockBackgroundTask';
 
 interface CalendarEvent {
   id: string;
@@ -27,6 +29,7 @@ interface Notification {
 }
 
 export default function ScheduleScreen() {
+  const { user } = useAuth();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,7 +38,7 @@ export default function ScheduleScreen() {
   const [error, setError] = useState('');
   const lastNotified = useRef<string | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const [schedulesRes, dashRes] = await Promise.all([
         api.get<{ success: boolean; events: CalendarEvent[] }>('/api/schedules'),
@@ -66,6 +69,19 @@ export default function ScheduleScreen() {
           );
         }
       }
+
+      // Low-stock alerts use the same Expo local-notification mechanism as
+      // schedule reminders. This is intentionally client-side: no extra
+      // notification rows or server stock-mutation hooks are needed.
+      if (user?.id) {
+        try {
+          await checkLowStockAndNotify(user.id);
+        } catch (stockError) {
+          // Stock alerts are supplementary; an items API/storage error must
+          // not prevent the schedule calendar and reminders from loading.
+          console.warn('Could not check low-stock alerts:', stockError);
+        }
+      }
       setError('');
     } catch (err: any) {
       setError(err.message ?? 'Failed to load schedule.');
@@ -73,14 +89,12 @@ export default function ScheduleScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [user?.id]);
 
   // Refresh whenever the screen regains focus so events created on other
   // screens (Add Event / Add Item) show up without a manual pull.
   useFocusEffect(
-    useCallback(() => {
-      fetchData();
-    }, [])
+    useCallback(() => { fetchData(); }, [fetchData])
   );
   const onRefresh = () => { setRefreshing(true); fetchData(); };
 

@@ -104,22 +104,40 @@ function configureNotificationHandler(module: LocalNotificationsModule) {
   }
 }
 
-async function ensureInitialized(): Promise<void> {
-  if (initialized || Platform.OS === 'web') return;
+async function ensureInitialized(): Promise<boolean> {
+  if (initialized) return true;
+  if (Platform.OS === 'web') return false;
 
   const Notifications = await loadNotifications();
-  if (!Notifications) return;
+  if (!Notifications) return false;
+
+  let finalStatus: string | undefined;
+  let granted = false;
 
   try {
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
+    const existing = await Notifications.getPermissionsAsync();
+    finalStatus = existing.status;
+    granted = existing.status === 'granted' || Boolean((existing as { granted?: boolean }).granted);
 
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
+    if (!granted) {
+      const requested = await Notifications.requestPermissionsAsync();
+      finalStatus = requested.status;
+      granted =
+        requested.status === 'granted' || Boolean((requested as { granted?: boolean }).granted);
     }
+  } catch (error) {
+    // Some Expo Go builds reject permission queries in specific states while
+    // local scheduling still works; only abort when permission was explicitly denied.
+    console.warn('Notification permission check failed:', error);
+    return true;
+  }
 
-    if (finalStatus === 'granted' && Platform.OS === 'android') {
+  if (finalStatus === 'denied' && !granted) {
+    return false;
+  }
+
+  if (Platform.OS === 'android') {
+    try {
       await Notifications.setNotificationChannelAsync('default', {
         name: 'Default Channel',
         importance: Notifications.AndroidImportance.MAX,
@@ -127,12 +145,18 @@ async function ensureInitialized(): Promise<void> {
         lightColor: '#00CC6A',
         sound: 'default',
       });
+    } catch (error) {
+      console.warn('Notification channel setup failed (non-fatal):', error);
     }
-
-    initialized = true;
-  } catch {
-    // Permission or channel setup failed; scheduling below still attempts.
   }
+
+  initialized = granted;
+  return true;
+}
+
+/** Request permission while the app is foregrounded (before background tasks run). */
+export async function requestLocalNotificationPermissions(): Promise<boolean> {
+  return ensureInitialized();
 }
 
 /**
@@ -155,7 +179,7 @@ export async function sendLocalNotification(
     return null;
   }
 
-  await ensureInitialized();
+  if (!(await ensureInitialized())) return null;
   const Notifications = await loadNotifications();
   if (!Notifications || typeof Notifications.scheduleNotificationAsync !== 'function') {
     return null;
@@ -196,7 +220,7 @@ export async function scheduleLocalNotification(
     return 'web-scheduled';
   }
 
-  await ensureInitialized();
+  if (!(await ensureInitialized())) return null;
   const Notifications = await loadNotifications();
   if (!Notifications || typeof Notifications.scheduleNotificationAsync !== 'function') {
     return null;

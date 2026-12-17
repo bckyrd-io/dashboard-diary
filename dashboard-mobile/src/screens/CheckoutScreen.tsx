@@ -26,8 +26,10 @@ import {
 } from 'lucide-react-native';
 import { useCart, CartItem } from '../context/CartContext';
 import { useOffline } from '../context/OfflineContext';
+import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
+import { checkLowStockAndNotify, notifyLowStockForItem } from '../services/lowStockBackgroundTask';
 
 type PaymentMethod = 'cash' | 'airtel_money' | 'tnm_mpamba';
 
@@ -46,6 +48,7 @@ export default function CheckoutScreen() {
   const navigation = useNavigation();
   const { items, total, itemCount, updateQuantity, removeItem, setCart, clearCart } = useCart();
   const { online } = useOffline();
+  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>('cash');
   const [pastSales, setPastSales] = useState<SaleEvent[]>([]);
@@ -53,6 +56,7 @@ export default function CheckoutScreen() {
   const [editingSaleId, setEditingSaleId] = useState<number | null>(null);
   // itemId -> units currently in stock, used to cap the quantity stepper
   const [stockMap, setStockMap] = useState<Record<number, number>>({});
+  const [thresholdMap, setThresholdMap] = useState<Record<number, number | null>>({});
   // Quantities the past sale had when editing started: the server restores
   // those first, so they're available again on top of current stock.
   const [editBaseline, setEditBaseline] = useState<Record<number, number>>({});
@@ -91,13 +95,19 @@ export default function CheckoutScreen() {
   // Current stock per item so the + button can never exceed what's available.
   const fetchStocks = async () => {
     try {
-      const result = await api.get<{ success: boolean; items: { id: number; quantity: number }[] }>(
-        '/api/items'
-      );
+      const result = await api.get<{
+        success: boolean;
+        items: { id: number; quantity: number; reorderThreshold?: number | null }[];
+      }>('/api/items');
       if (result.success) {
         const map: Record<number, number> = {};
-        for (const row of result.items) map[row.id] = Number(row.quantity) || 0;
+        const thresholds: Record<number, number | null> = {};
+        for (const row of result.items) {
+          map[row.id] = Number(row.quantity) || 0;
+          thresholds[row.id] = row.reorderThreshold ?? null;
+        }
         setStockMap(map);
+        setThresholdMap(thresholds);
       }
     } catch (error) {
       console.error('Error fetching stock:', error);
@@ -116,13 +126,42 @@ export default function CheckoutScreen() {
     return Number.isFinite(max) ? Math.min(quantity, max) : quantity;
   };
 
+  const notifyCartLowStock = (item: CartItem, nextQty: number, exceedsMax: boolean) => {
+    const max = maxFor(item.itemId);
+    if (!Number.isFinite(max)) return;
+    notifyLowStockForItem(
+      {
+        id: item.itemId,
+        name: item.name,
+        quantity: max,
+        reorderThreshold: thresholdMap[item.itemId] ?? null,
+      },
+      {
+        requestedExceedsStock: exceedsMax,
+        remainingAfterCart: Math.max(0, max - nextQty),
+      }
+    ).catch((error) => console.warn('Could not send low-stock notification:', error));
+  };
+
   const handleIncrease = (item: CartItem) => {
     const max = maxFor(item.itemId);
     if (item.quantity + 1 > max) {
-      Alert.alert('Out of Stock', `Only ${max} of "${item.name}" available.`);
+      notifyCartLowStock(item, item.quantity, true);
       return;
     }
-    updateQuantity(item.itemId, item.quantity + 1);
+    const nextQty = item.quantity + 1;
+    updateQuantity(item.itemId, nextQty);
+    notifyCartLowStock(item, nextQty, false);
+  };
+
+  const handleQuantityChange = (item: CartItem, text: string) => {
+    const parsed = parseInt(text, 10) || 0;
+    const max = maxFor(item.itemId);
+    const clamped = clampToStock(item.itemId, parsed);
+    updateQuantity(item.itemId, clamped);
+    if (Number.isFinite(max) && parsed > max) {
+      notifyCartLowStock(item, clamped, true);
+    }
   };
 
   useFocusEffect(
@@ -224,10 +263,16 @@ export default function CheckoutScreen() {
         }
       );
       if (result.success) {
+        if (user?.id) {
+          checkLowStockAndNotify(user.id).catch((err) =>
+            console.warn('Could not check low-stock notifications after update:', err)
+          );
+        }
         Alert.alert('Checkout Updated', `Checkout #${editingSaleId} updated successfully.`);
         clearCart();
         setEditingSaleId(null);
         fetchPastSales();
+        fetchStocks();
       } else {
         Alert.alert('Update Failed', result.message || 'Could not update checkout.');
       }
@@ -313,7 +358,7 @@ export default function CheckoutScreen() {
         <TextInput
           style={styles.quantityInput}
           value={item.quantity.toString()}
-          onChangeText={(text) => updateQuantity(item.itemId, clampToStock(item.itemId, parseInt(text) || 0))}
+          onChangeText={(text) => handleQuantityChange(item, text)}
           keyboardType="numeric"
           selectTextOnFocus
         />

@@ -40,25 +40,19 @@ interface Item {
 
 type SelectOption = { value: string; label: string };
 
-const ENTRY_TYPE_OPTIONS: SelectOption[] = [
-  { value: 'inventory', label: 'Inventory Item' },
-  { value: 'event', label: 'Event / Activity' },
-];
-
-// Server-side event types: sale | receiving | transfer | adjustment.
-// "expense" is a mobile shorthand mapped to adjustment + Expense financial type.
-const EVENT_TYPE_OPTIONS: SelectOption[] = [
-  { value: 'sale', label: 'Sale' },
-  { value: 'receiving', label: 'Receiving' },
-  { value: 'expense', label: 'Expense' },
-  { value: 'adjustment', label: 'Adjustment' },
-];
-
 const FINANCIAL_TYPE_OPTIONS: SelectOption[] = [
   { value: 'Revenue', label: 'Revenue' },
   { value: 'Expense', label: 'Expense' },
   { value: 'Neutral', label: 'Neutral' },
 ];
+
+// Event type implied by the chosen financial type when scheduling an activity.
+// Stored server-side as a real event type (expense is kept as an adjustment).
+const EVENT_TYPE_BY_FINANCIAL: Record<string, string> = {
+  Revenue: 'sale',
+  Expense: 'adjustment',
+  Neutral: 'receiving',
+};
 
 // YYYY-MM-DD <-> Date without timezone shifting (the picker works in local
 // time, while toISOString would round-trip to UTC and shift the day).
@@ -75,13 +69,11 @@ function toDateString(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-// Financial type implied by the selected event type (still overridable)
-const DEFAULT_FINANCIAL_BY_EVENT: Record<string, string> = {
-  sale: 'Revenue',
-  receiving: 'Neutral',
-  expense: 'Expense',
-  adjustment: 'Neutral',
-};
+// YYYY-MM-DD of "right now" — the cutoff between recording an item and
+// scheduling a future activity.
+function todayString(): string {
+  return toDateString(new Date());
+}
 
 function SelectRow({
   label,
@@ -141,14 +133,13 @@ export default function AddItemScreen() {
   const [reorderThreshold, setReorderThreshold] = useState(existingItem?.reorderThreshold?.toString() || '');
   const [imageUrl, setImageUrl] = useState<string | null>(existingItem?.imageUrl || null);
 
-  // Entry type: a plain inventory product (items table) or an event/activity
-  // (events table — sale, receiving, expense, adjustment). Only offered for new
-  // entries; an existing item is always inventory.
-  const [entryType, setEntryType] = useState<'inventory' | 'event'>('inventory');
-  const [eventType, setEventType] = useState('sale');
-  const [financialType, setFinancialType] = useState('Revenue');
-  const [eventDate, setEventDate] = useState(new Date().toISOString().split('T')[0]);
+  // Date for the entry. Defaults to today; a FUTURE date turns this screen
+  // into a scheduling form (activity with expense/revenue/neutral) instead of
+  // an inventory item form — the two share the same screen.
+  const [eventDate, setEventDate] = useState(todayString());
   const [showDatePicker, setShowDatePicker] = useState(false);
+  // Only used while scheduling (future date): Revenue / Expense / Neutral
+  const [financialType, setFinancialType] = useState('Revenue');
 
   // Dynamic categories loaded from the catalog, so newly created categories appear too
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
@@ -156,7 +147,9 @@ export default function AddItemScreen() {
   const [categorySearch, setCategorySearch] = useState('');
 
   const isEditing = !!existingItem;
-  const isEvent = entryType === 'event';
+  // Future date -> scheduling activity (description/amount/financial type only)
+  const isScheduled = !isEditing && eventDate > todayString();
+  const isEvent = isScheduled;
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -294,35 +287,37 @@ export default function AddItemScreen() {
   };
 
   const handleSave = async () => {
-    const isEvent = entryType === 'event';
+    const isScheduling = !isEditing && eventDate > todayString();
 
     if (!name.trim()) {
-      Alert.alert('Error', isEvent ? 'Description is required' : 'Product name is required');
+      Alert.alert('Error', isScheduling ? 'Description is required' : 'Product name is required');
       return;
     }
     if (!price || Number(price) <= 0) {
-      Alert.alert('Error', isEvent ? 'Valid amount is required' : 'Valid price is required');
+      Alert.alert('Error', isScheduling ? 'Valid amount is required' : 'Valid price is required');
       return;
     }
-    if (!isEvent && !subCategory) {
+    if (!isScheduling && !subCategory) {
       Alert.alert('Error', 'Please select a category');
       return;
     }
 
     setLoading(true);
     try {
-      if (isEvent) {
-        // Events are activities (sale/receiving/expense/adjustment), not stock rows.
-        // "expense" is stored server-side as an adjustment with an Expense financial type.
-        const storedEventType = eventType === 'expense' ? 'adjustment' : eventType;
+      if (isScheduling) {
+        // A future date schedules an activity (sale/receiving/expense/adjustment)
+        // instead of creating a stock row. The event type is derived from the
+        // chosen financial type; expense is stored as an adjustment + Expense.
+        const storedEventType =
+          financialType === 'Expense' ? 'adjustment' : EVENT_TYPE_BY_FINANCIAL[financialType] ?? 'receiving';
         await api.post('/api/events', {
           eventType: storedEventType,
           financialType,
           description: name.trim(),
           amount: Number(price),
-          date: eventDate || new Date().toISOString().split('T')[0],
+          date: eventDate,
         });
-        Alert.alert('Success', 'Event created successfully');
+        Alert.alert('Scheduled', `Activity scheduled for ${eventDate}.`);
         navigation.goBack();
         return;
       }
@@ -338,7 +333,7 @@ export default function AddItemScreen() {
         costPrice: costPrice ? Number(costPrice) : undefined,
         quantity: Number(quantity),
         unit: unit || undefined,
-        reorderThreshold: reorderThreshold ? Number(reorderThreshold) : undefined,
+        reorderThreshold: reorderThreshold !== '' ? Number(reorderThreshold) : undefined,
         // Explicit null lets the API clear the stored image when removed while editing
         imageUrl: imageUrl ?? (isEditing ? null : undefined),
       };
@@ -382,24 +377,45 @@ export default function AddItemScreen() {
   return (
     <View style={styles.container}>
       <ScreenHeader
-        title={isEditing ? 'Edit Item' : isEvent ? 'Add Event' : 'Add Item'}
+        title={isEditing ? 'Edit Item' : isScheduled ? 'Schedule Activity' : 'Add Item'}
         back={() => navigation.goBack()}
       />
 
       <ScrollView contentContainerStyle={[styles.content, styles.formShell, { width: isDesktopOrTablet ? '70%' : '100%' }]}>
-        {/* Entry type — inventory product vs. event/activity (new entries only) */}
         {!isEditing ? (
-          <SelectRow
-            label="Entry Type *"
-            value={entryType}
-            options={ENTRY_TYPE_OPTIONS}
-            onChange={(value) => setEntryType(value as 'inventory' | 'event')}
-            hint={
-              isEvent
-                ? 'Recorded as an activity (sale, receiving, expense, adjustment) — no stock row is created'
-                : 'Adds a product to your stock catalog'
-            }
-          />
+          <View style={styles.field}>
+            <Text style={styles.label}>Date *</Text>
+            <TouchableOpacity
+              style={styles.datePickerButton}
+              onPress={() => setShowDatePicker(true)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.datePickerValue}>{eventDate}</Text>
+              <Calendar size={18} color={Theme.primary} />
+            </TouchableOpacity>
+            {showDatePicker && (
+              <View style={styles.datePickerWrap}>
+                <DateTimePicker
+                  value={parseDateString(eventDate)}
+                  mode="date"
+                  presentation="dialog"
+                  onValueChange={(_event, selected) => {
+                    if (selected) setEventDate(toDateString(selected));
+                    if (Platform.OS === 'android') setShowDatePicker(false);
+                  }}
+                  onDismiss={() => setShowDatePicker(false)}
+                />
+                {Platform.OS === 'ios' && (
+                  <TouchableOpacity style={styles.datePickerDone} onPress={() => setShowDatePicker(false)}>
+                    <Text style={styles.datePickerDoneText}>Done</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+            <Text style={styles.hint}>
+              {isScheduled ? `Future date: this entry will be scheduled for ${eventDate}.` : 'Today or a past date adds an inventory item.'}
+            </Text>
+          </View>
         ) : null}
 
         {/* Product Image Picker (inventory only) */}
@@ -526,18 +542,9 @@ export default function AddItemScreen() {
         </View>
         )}
 
-        {/* Event details — only when recording an activity */}
+        {/* Scheduling fields appear only after choosing a future date. */}
         {isEvent && (
           <>
-            <SelectRow
-              label="Event Type *"
-              value={eventType}
-              options={EVENT_TYPE_OPTIONS}
-              onChange={(value) => {
-                setEventType(value);
-                setFinancialType(DEFAULT_FINANCIAL_BY_EVENT[value] ?? 'Neutral');
-              }}
-            />
             <SelectRow
               label="Financial Type *"
               value={financialType}
@@ -545,42 +552,6 @@ export default function AddItemScreen() {
               onChange={setFinancialType}
               hint="Drives the Revenue / Expense / Neutral totals on the dashboard"
             />
-            <View style={styles.field}>
-              <Text style={styles.label}>Date</Text>
-              <TouchableOpacity
-                style={styles.datePickerButton}
-                onPress={() => setShowDatePicker(true)}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.datePickerValue}>{eventDate}</Text>
-                <Calendar size={18} color={Theme.primary} />
-              </TouchableOpacity>
-              {showDatePicker && (
-                <View style={styles.datePickerWrap}>
-                  <DateTimePicker
-                    value={parseDateString(eventDate)}
-                    mode="date"
-                    presentation="dialog"
-                    onValueChange={(_event, selected) => {
-                      if (selected) setEventDate(toDateString(selected));
-                      // The Android dialog must unmount after a selection;
-                      // iOS renders inline so it stays until Done.
-                      if (Platform.OS === 'android') setShowDatePicker(false);
-                    }}
-                    onDismiss={() => setShowDatePicker(false)}
-                  />
-                  {Platform.OS === 'ios' && (
-                    <TouchableOpacity
-                      style={styles.datePickerDone}
-                      onPress={() => setShowDatePicker(false)}
-                    >
-                      <Text style={styles.datePickerDoneText}>Done</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              )}
-              <Text style={styles.hint}>Defaults to today · tap to pick from the calendar</Text>
-            </View>
           </>
         )}
 
@@ -696,7 +667,7 @@ export default function AddItemScreen() {
             <>
               <Package size={20} color="#fff" />
               <Text style={styles.saveButtonText}>
-                {isEditing ? 'Update Item' : isEvent ? 'Add Event' : 'Add Item'}
+                {isEditing ? 'Update Item' : isScheduled ? 'Schedule Activity' : 'Add Item'}
               </Text>
             </>
           )}

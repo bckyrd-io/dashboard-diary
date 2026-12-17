@@ -4,6 +4,7 @@ import { db } from '../../../../drizzle/db';
 import { usersTable } from '../../../../drizzle/db/schema';
 import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
+import { createSessionToken } from '../../../../lib/auth';
 
 export async function POST(req: Request) {
     // Parse the request body
@@ -31,7 +32,11 @@ export async function POST(req: Request) {
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const { passwordHash, ...userWithoutPassword } = user;
             // Respond with success and user data (without the password hash)
-            return NextResponse.json({ success: true, user: userWithoutPassword }, { status: 200 });
+            return NextResponse.json({
+                success: true,
+                user: userWithoutPassword,
+                token: createSessionToken(user.id),
+            }, { status: 200 });
         }
         else {
             // Respond with invalid credentials message

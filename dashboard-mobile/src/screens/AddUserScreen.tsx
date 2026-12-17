@@ -14,7 +14,6 @@ interface Branch {
 }
 
 const ROLES = [
-  { value: 'Staff', label: 'Staff' },
   { value: 'Cashier', label: 'Cashier' },
   { value: 'admin', label: 'Admin' },
 ];
@@ -25,7 +24,7 @@ export default function AddUserScreen() {
   const isDesktopOrTablet = windowWidth >= 768;
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState(0);
-  const [role, setRole] = useState('Staff');
+  const [role, setRole] = useState('Cashier');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -88,7 +87,7 @@ export default function AddUserScreen() {
                 ))}
               </View>
               <Text style={styles.roleHint}>
-                Admins see all business data; staff and cashiers only see their own activity.
+                Admins see all business data; cashiers only see their own activity.
               </Text>
             </View>
 

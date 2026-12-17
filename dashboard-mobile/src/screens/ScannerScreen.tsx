@@ -13,12 +13,14 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCart } from '../context/CartContext';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
+import { notifyLowStockForItem } from '../services/lowStockBackgroundTask';
 
 interface Item {
   id: number;
   name: string;
   price: number;
   quantity: number;
+  reorderThreshold?: number | null;
   barcode: string | null;
   imageUrl: string | null;
 }
@@ -27,7 +29,7 @@ export default function ScannerScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const { mode } = route.params as { mode: 'lookup' | 'checkout' };
-  const { addItem } = useCart();
+  const { addItem, items: cartItems } = useCart();
 
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
@@ -58,7 +60,8 @@ export default function ScannerScreen() {
           navigation.goBack();
           (navigation as any).navigate('ItemDetail', { itemId: found.id });
         } else if (mode === 'checkout') {
-          if (found.quantity > 0) {
+          const already = cartItems.find((i) => i.itemId === found.id)?.quantity ?? 0;
+          if (found.quantity > 0 && already + 1 <= found.quantity) {
             addItem({
               itemId: found.id,
               name: found.name,
@@ -66,10 +69,27 @@ export default function ScannerScreen() {
               barcode: found.barcode,
               imageUrl: found.imageUrl,
             });
+            notifyLowStockForItem(
+              {
+                id: found.id,
+                name: found.name,
+                quantity: found.quantity,
+                reorderThreshold: found.reorderThreshold,
+              },
+              { remainingAfterCart: found.quantity - (already + 1) }
+            ).catch((err) => console.warn('Could not send low-stock notification:', err));
             Alert.alert('Added to Cart', `${found.name} added to cart.`);
             navigation.goBack();
           } else {
-            Alert.alert('Out of Stock', 'This item is currently out of stock.');
+            notifyLowStockForItem(
+              {
+                id: found.id,
+                name: found.name,
+                quantity: found.quantity,
+                reorderThreshold: found.reorderThreshold,
+              },
+              { requestedExceedsStock: found.quantity > 0 && already + 1 > found.quantity }
+            ).catch((err) => console.warn('Could not send low-stock notification:', err));
             setScanned(false);
           }
         }

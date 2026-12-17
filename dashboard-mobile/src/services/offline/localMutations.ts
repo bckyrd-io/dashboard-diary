@@ -425,9 +425,10 @@ export async function createEventLocal(payload: Row, clientOpId: string) {
     event.toBranchId as number | null
   );
 
-  // Calendar sync (mirrors POST /api/events): dated non-sale events show up
-  // on Schedule screens; sales are history created by checkout.
-  if (payload.eventType !== 'sale' && String(event.date) >= today()) {
+  // Calendar sync mirrors the server: dated non-sale events show up, and a
+  // sale is scheduled only when it was explicitly entered with a future date.
+  const isFutureDate = String(event.date) > today();
+  if (String(event.date) >= today() && (payload.eventType !== 'sale' || isFutureDate)) {
     await insertRow('schedules', {
       id: await nextTempId('schedules'),
       activityId: eventId,

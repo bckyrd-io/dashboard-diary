@@ -9,7 +9,6 @@ import {
   RefreshControl,
   TextInput,
   Image,
-  Alert,
   useWindowDimensions,
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -17,6 +16,8 @@ import { Search, Plus, Tag, Package, ScanBarcode, ShoppingCart, Check } from 'lu
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
+import { checkLowStockAndNotify, notifyLowStockForItem } from '../services/lowStockBackgroundTask';
 
 interface Item {
   id: number;
@@ -38,6 +39,7 @@ interface Item {
 export default function ItemsScreen() {
   const navigation = useNavigation();
   const { addItem, items: cartItems } = useCart();
+  const { user } = useAuth();
   const { width: windowWidth } = useWindowDimensions();
 
   const [items, setItems] = useState<Item[]>([]);
@@ -80,6 +82,11 @@ export default function ItemsScreen() {
       const result = await api.get<{ success: boolean; items: Item[] }>(url);
       if (result.success) {
         setItems(result.items);
+        if (user?.id && selectedCategory.toLowerCase() === 'all' && !searchQuery) {
+          checkLowStockAndNotify(user.id).catch((err) =>
+            console.warn('Could not check low-stock notifications:', err)
+          );
+        }
 
         // Fallback: derive categories from items only if the persisted
         // catalog fetch failed (keeps chips usable offline / on API errors)
@@ -157,14 +164,18 @@ export default function ItemsScreen() {
   const handleAddToCart = (item: Item) => {
     const already = inCartQty(item.id);
     if (item.quantity <= 0 || already + 1 > item.quantity) {
-      Alert.alert(
-        'Out of Stock',
-        item.quantity <= 0
-          ? `"${item.name}" is out of stock.`
-          : `Only ${item.quantity} of "${item.name}" available.`
-      );
+      notifyLowStockForItem(
+        {
+          id: item.id,
+          name: item.name,
+          quantity: item.quantity,
+          reorderThreshold: item.reorderThreshold,
+        },
+        { requestedExceedsStock: item.quantity > 0 && already + 1 > item.quantity }
+      ).catch((error) => console.warn('Could not send low-stock notification:', error));
       return;
     }
+    const nextQty = already + 1;
     addItem(
       {
         itemId: item.id,
@@ -175,6 +186,15 @@ export default function ItemsScreen() {
       },
       1
     );
+    notifyLowStockForItem(
+      {
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        reorderThreshold: item.reorderThreshold,
+      },
+      { remainingAfterCart: item.quantity - nextQty }
+    ).catch((error) => console.warn('Could not send low-stock notification:', error));
   };
 
   const openDetail = (item: Item) => {

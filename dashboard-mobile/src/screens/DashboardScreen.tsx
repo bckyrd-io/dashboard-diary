@@ -7,16 +7,20 @@ import {
   ActivityIndicator,
   Dimensions,
   TextInput,
-  Share,
   TouchableOpacity,
   StyleSheet,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { File, Paths } from 'expo-file-system';
 import { BarChart } from 'react-native-chart-kit';
 import { api } from '../services/api';
 import { Card, ScreenHeader, StatusBadge } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { useAuth } from '../context/AuthContext';
+import { checkLowStockAndNotify } from '../services/lowStockBackgroundTask';
 
 interface ActivityListItem {
   activityId: number;
@@ -47,6 +51,11 @@ export default function DashboardScreen() {
       const result = await api.get<{ activitiesList: ActivityListItem[] }>(`/api/dashboard${userIdParam}`);
       setActivitiesList(result.activitiesList ?? []);
       setFiltered(result.activitiesList ?? []);
+      if (user?.id) {
+        checkLowStockAndNotify(user.id).catch((stockErr) =>
+          console.warn('Could not check low-stock alerts:', stockErr)
+        );
+      }
       setError('');
     } catch (err: any) {
       setError(err.message ?? 'Failed to load dashboard.');
@@ -98,15 +107,107 @@ export default function DashboardScreen() {
 
   const hasChartData = chartLabels.length > 0;
 
+  const escapeHtml = (value: unknown) =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  // Export the currently filtered report as a PDF (HTML -> expo-print) and
+  // open the native share sheet so it can be saved, printed or sent.
   const exportReport = async () => {
-    const lines = filtered.map(
-      (a) =>
-        `[${a.activityId}] ${a.description} | ${a.activityType} | MWK${a.amount} | ${new Date(a.createdAt).toLocaleDateString()}`
-    );
-    await Share.share({
-      message: `Activity Report\nGenerated: ${new Date().toLocaleDateString()}\n\n${lines.join('\n')}`,
-      title: 'Activity Report',
-    });
+    try {
+      const generatedAt = new Date().toLocaleString();
+      const rows = filtered.length
+        ? filtered
+            .map(
+              (a) => `
+              <tr>
+                <td>${escapeHtml(a.description)}</td>
+                <td>${escapeHtml(a.activityType)}</td>
+                <td>${escapeHtml(a.assignedStaff || '—')}</td>
+                <td class="amount">MWK${Number(a.amount).toLocaleString()}</td>
+                <td>${new Date(a.createdAt).toLocaleDateString()}</td>
+              </tr>`
+            )
+            .join('')
+        : `<tr><td colspan="5" class="empty">No activities found</td></tr>`;
+
+      const html = `
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8" />
+            <style>
+              body { font-family: Helvetica, Arial, sans-serif; color: #111; padding: 24px; }
+              h1 { font-size: 20px; margin: 0 0 4px; }
+              .meta { font-size: 11px; color: #666; margin-bottom: 16px; }
+              .cards { display: flex; gap: 8px; margin-bottom: 16px; }
+              .card { flex: 1; border: 1px solid #ddd; border-radius: 6px; padding: 8px 10px; }
+              .card .label { font-size: 10px; color: #666; text-transform: uppercase; }
+              .card .value { font-size: 15px; font-weight: bold; margin-top: 2px; }
+              table { width: 100%; border-collapse: collapse; font-size: 11px; }
+              th { background: #f3f4f6; text-align: left; padding: 6px 8px; border-bottom: 2px solid #ccc; }
+              td { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+              .amount { text-align: right; font-weight: bold; white-space: nowrap; }
+              th:nth-child(4) { text-align: right; }
+              .empty { text-align: center; color: #999; padding: 24px; }
+            </style>
+          </head>
+          <body>
+            <h1>Activity Report</h1>
+            <div class="meta">Generated ${generatedAt} · ${filtered.length} activit${
+              filtered.length === 1 ? 'y' : 'ies'
+            }${search ? ` · filter: "${escapeHtml(search)}"` : ''}</div>
+            <div class="cards">
+              <div class="card"><div class="label">Revenue</div><div class="value">MWK${searchedRevenue.toLocaleString()}</div></div>
+              <div class="card"><div class="label">Expense</div><div class="value">MWK${searchedExpense.toLocaleString()}</div></div>
+              <div class="card"><div class="label">Net Profit</div><div class="value">MWK${searchedNetProfit.toLocaleString()}</div></div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Description</th>
+                  <th>Type</th>
+                  <th>Staff</th>
+                  <th>Amount</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </body>
+        </html>`;
+
+      const { uri: printedUri } = await Print.printToFileAsync({ html });
+      // Expo Print may return a temporary/provider URI that the share sheet
+      // cannot read on some Android builds. Copy it into our app-owned cache
+      // and share that stable local file instead.
+      const printedFile = new File(printedUri);
+      if (!printedFile.exists || printedFile.size <= 0) {
+        throw new Error('The PDF was generated but the file is empty or unavailable.');
+      }
+      const pdfFile = new File(Paths.cache, `activity-report-${Date.now()}.pdf`);
+      await printedFile.copy(pdfFile);
+      if (!pdfFile.exists || pdfFile.size <= 0) {
+        throw new Error('Could not prepare the PDF for sharing.');
+      }
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(pdfFile.uri, {
+          mimeType: 'application/pdf',
+          dialogTitle: 'Activity Report',
+          UTI: 'com.adobe.pdf',
+        });
+      } else {
+        Alert.alert('Report saved', `The PDF is ready at:\n${pdfFile.uri}`);
+      }
+    } catch (error) {
+      console.error('Error exporting PDF:', error);
+      Alert.alert('Error', 'Failed to export the report as PDF.');
+    }
   };
 
   const typeColors: Record<string, string> = {
@@ -223,7 +324,7 @@ export default function DashboardScreen() {
           <View style={styles.reportHeader}>
             <Text style={styles.reportTitle}>Activities ({filtered.length})</Text>
             <TouchableOpacity onPress={exportReport} style={styles.exportBtn}>
-              <Text style={styles.exportText}>Export</Text>
+              <Text style={styles.exportText}>Export PDF</Text>
             </TouchableOpacity>
           </View>
           <TextInput

@@ -85,6 +85,11 @@ const ADDITIVE_DDL = [
   `ALTER TABLE performance ADD COLUMN IF NOT EXISTS workstation_id integer`,
   `ALTER TABLE performance ADD COLUMN IF NOT EXISTS "timestamp" timestamp`,
   `ALTER TABLE performance ALTER COLUMN activity_id DROP NOT NULL`,
+  // Role model narrowed to exactly two roles: admin | Cashier (both staff).
+  // Migrate any legacy 'Staff' rows (case-insensitive) to 'Cashier'.
+  `UPDATE users SET role = 'Cashier' WHERE lower(btrim(role)) = 'staff'`,
+  // Guard against a stray legacy default sneaking back in for new rows.
+  `ALTER TABLE users ALTER COLUMN role SET DEFAULT 'Cashier'`,
 ];
 
 async function main() {

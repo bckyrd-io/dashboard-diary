@@ -1,4 +1,5 @@
 import 'react-native-gesture-handler';
+import './src/services/lowStockBackgroundTask';
 
 import { registerRootComponent } from 'expo';
 

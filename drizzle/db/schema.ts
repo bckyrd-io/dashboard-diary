@@ -19,7 +19,7 @@ export const usersTable = pgTable('users', {
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   email: varchar('email', { length: 255 }).notNull().unique(),
   branchId: integer('branch_id').notNull().references(() => branchesTable.id),
-  role: varchar('role', { length: 50 }).notNull().default('Staff'), // admin, Staff, Cashier
+  role: varchar('role', { length: 50 }).notNull().default('Cashier'), // admin, Cashier (both are staff)
   image: varchar('image', { length: 255 }),
   pushToken: varchar('push_token', { length: 255 }), // nullable, for Expo push notifications
   createdAt: timestamp('created_at').notNull().defaultNow(),
