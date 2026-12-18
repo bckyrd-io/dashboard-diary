@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { db } from '../../../../drizzle/db';
 import {
   branchesTable,
@@ -13,6 +13,7 @@ import {
   schedulesTable,
   usersTable,
 } from '../../../../drizzle/db/schema';
+import { getTenant, unauthorized, forbidden, isBrandAdmin } from '../../../../lib/tenant';
 
 const REQUIRED_TABLES = [
   'branches',
@@ -45,30 +46,16 @@ function text(value: unknown): string | null {
   return String(value);
 }
 
-// Replaces ALL server data with the supplied backup in a single transaction.
-// Admin-only: backups contain password hashes.
+// Replaces THIS BRAND's rows with the supplied backup in a single transaction.
+// Other tenants are untouched: their rows are never truncated, and every
+// restored row is stamped with the caller's brand regardless of what the file
+// says. Admin-only: backups contain password hashes.
 export async function POST(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+  if (!isBrandAdmin(tenant)) return forbidden();
+
   try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
-
-    if (!userId) {
-      return NextResponse.json({ success: false, message: 'userId is required' }, { status: 400 });
-    }
-
-    const requester = await db
-      .select({ role: usersTable.role })
-      .from(usersTable)
-      .where(eq(usersTable.id, Number(userId)))
-      .limit(1);
-
-    const isAdmin =
-      requester.length > 0 && requester[0].role.trim().toLowerCase() === 'admin';
-
-    if (!isAdmin) {
-      return NextResponse.json({ success: false, message: 'Admin access required' }, { status: 403 });
-    }
-
     const payload = await req.json().catch(() => null);
 
     if (!payload || payload.version !== 1 || !payload.tables || typeof payload.tables !== 'object') {
@@ -94,8 +81,11 @@ export async function POST(req: Request) {
     }
 
     const t = payload.tables;
+    // The tenant comes from the session, never from the file.
+    const brandId = tenant.brandId;
 
     const branches = (t.branches as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       name: String(row.name),
       location: String(row.location),
@@ -105,6 +95,7 @@ export async function POST(req: Request) {
     }));
 
     const users = (t.users as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       username: String(row.username),
       passwordHash: String(row.passwordHash),
@@ -118,12 +109,14 @@ export async function POST(req: Request) {
     }));
 
     const categories = (t.categories as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       name: String(row.name),
       createdAt: toDate(row.createdAt) ?? undefined,
     }));
 
     const items = (t.items as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       name: String(row.name),
       category: row.category ? String(row.category) : 'physical-product',
@@ -143,6 +136,7 @@ export async function POST(req: Request) {
     }));
 
     const events = (t.events as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       eventType: String(row.eventType),
       financialType: row.financialType ? String(row.financialType) : 'Neutral',
@@ -178,6 +172,7 @@ export async function POST(req: Request) {
     }));
 
     const performance = (t.performance as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       userId: num(row.userId) ?? undefined,
       type: row.type ? String(row.type) : 'assignment', // assignment | checkin
@@ -191,6 +186,7 @@ export async function POST(req: Request) {
     }));
 
     const notifications = (t.notifications as any[]).map((row) => ({
+      brandId,
       id: num(row.id) ?? undefined,
       userId: num(row.userId) ?? undefined,
       type: String(row.type),
@@ -206,6 +202,7 @@ export async function POST(req: Request) {
     // when absent the server's payment rows are simply cleared.
     const payments = Array.isArray(t.payments)
       ? (t.payments as any[]).map((row) => ({
+          brandId,
           id: num(row.id) ?? undefined,
           chargeId: String(row.chargeId),
           gatewayReference: text(row.gatewayReference),
@@ -240,9 +237,44 @@ export async function POST(req: Request) {
     const counts: Record<string, number> = {};
 
     await db.transaction(async (tx) => {
+      // Wipe ONLY this brand's rows, children first so no foreign key blocks.
       await tx.execute(
-        sql`TRUNCATE TABLE "event_items", "schedules", "performance", "notifications", "payments", "events", "items", "categories", "users", "branches" RESTART IDENTITY CASCADE`
+        sql`DELETE FROM event_items WHERE event_id IN (SELECT id FROM events WHERE brand_id = ${brandId})`
       );
+      await tx.execute(
+        sql`DELETE FROM schedules WHERE activity_id IN (SELECT id FROM events WHERE brand_id = ${brandId})`
+      );
+      await tx.execute(sql`DELETE FROM notifications WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM performance WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM payments WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM events WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM items WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM categories WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM users WHERE brand_id = ${brandId}`);
+      await tx.execute(sql`DELETE FROM branches WHERE brand_id = ${brandId}`);
+
+      // Restored rows keep their original ids so every foreign key inside the
+      // file still lines up. After the wipe above, any id that still exists
+      // belongs to ANOTHER brand — inserting over it would corrupt that tenant,
+      // so refuse instead.
+      for (const [name, , rows] of tables) {
+        const ids = rows
+          .map((row) => (row as { id?: number }).id)
+          .filter((id): id is number => typeof id === 'number');
+        if (ids.length === 0) continue;
+
+        const clash = await tx.execute(
+          sql`SELECT 1 FROM ${sql.identifier(name)} WHERE id IN (${sql.join(
+            ids.map((id) => sql`${id}`)
+          )}) LIMIT 1`
+        );
+        if ((clash as unknown as { rows: unknown[] }).rows.length > 0) {
+          throw new Error(
+            `This backup contains ${name} record ids that are still in use by another brand on this server. ` +
+              'Restore it on the server it was exported from.'
+          );
+        }
+      }
 
       for (const [name, table, rows] of tables) {
         if (rows.length > 0) {

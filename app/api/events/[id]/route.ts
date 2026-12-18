@@ -9,13 +9,17 @@ import {
   paymentsTable,
 } from '../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import { assertStockAvailable, deductStock, addStock, StockError } from '../../../../lib/stock';
+import { getTenant, unauthorized } from '../../../../lib/tenant';
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
 
   try {
@@ -23,7 +27,7 @@ export async function GET(
     const event = await db
       .select()
       .from(eventsTable)
-      .where(eq(eventsTable.id, Number(id)))
+      .where(and(eq(eventsTable.id, Number(id)), eq(eventsTable.brandId, tenant.brandId)))
       .limit(1);
 
     if (!event || event.length === 0) {
@@ -60,14 +64,20 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
   const body = await req.json();
+  // The tenant is never client-settable, and `id`/`clientOpId` are not fields
+  // this endpoint may rewrite.
+  const { brandId: _brandId, id: _id, clientOpId: _clientOpId, ...updates } = body ?? {};
 
   try {
     const updatedEvent = await db
       .update(eventsTable)
-      .set(body)
-      .where(eq(eventsTable.id, Number(id)))
+      .set(updates)
+      .where(and(eq(eventsTable.id, Number(id)), eq(eventsTable.brandId, tenant.brandId)))
       .returning();
 
     if (!updatedEvent || updatedEvent.length === 0) {
@@ -85,6 +95,9 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
   const body = await req.json();
   const { items, paymentMethod, description, paymentStatus } = body;
@@ -94,7 +107,7 @@ export async function PUT(
     const existing = await db
       .select()
       .from(eventsTable)
-      .where(eq(eventsTable.id, eventId))
+      .where(and(eq(eventsTable.id, eventId), eq(eventsTable.brandId, tenant.brandId)))
       .limit(1);
 
     if (!existing || existing.length === 0) {
@@ -102,6 +115,18 @@ export async function PUT(
     }
 
     const currentEvent = existing[0];
+
+    // Replacement line items must belong to this brand.
+    if (items && items.length > 0) {
+      const itemIds = [...new Set<number>(items.map((it: { itemId: number }) => Number(it.itemId)))];
+      const owned = await db
+        .select({ id: itemsTable.id })
+        .from(itemsTable)
+        .where(and(inArray(itemsTable.id, itemIds), eq(itemsTable.brandId, tenant.brandId)));
+      if (owned.length !== itemIds.length) {
+        return NextResponse.json({ success: false, message: 'Item not found' }, { status: 400 });
+      }
+    }
 
     const updated = await db.transaction(async (tx) => {
       // Reconcile stock if this was a sale
@@ -145,7 +170,7 @@ export async function PUT(
           description: description ?? (items ? `Sale - ${items.length} item(s)` : currentEvent.description),
           paymentStatus: paymentStatus ?? currentEvent.paymentStatus,
         })
-        .where(eq(eventsTable.id, eventId))
+        .where(and(eq(eventsTable.id, eventId), eq(eventsTable.brandId, tenant.brandId)))
         .returning();
 
       // Re-insert event items if provided
@@ -183,6 +208,9 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
 
   try {
@@ -190,7 +218,7 @@ export async function DELETE(
     const existing = await db
       .select()
       .from(eventsTable)
-      .where(eq(eventsTable.id, eventId))
+      .where(and(eq(eventsTable.id, eventId), eq(eventsTable.brandId, tenant.brandId)))
       .limit(1);
 
     if (!existing || existing.length === 0) {
@@ -237,6 +265,7 @@ export async function DELETE(
               .where(
                 and(
                   eq(itemsTable.branchId, Number(currentEvent.toBranchId)),
+                  eq(itemsTable.brandId, tenant.brandId),
                   sql`lower(btrim(${itemsTable.name})) = lower(btrim(${srcRow[0].name}))`
                 )
               )

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -6,6 +6,7 @@ import { Check } from 'lucide-react-native';
 import { api } from '../services/api';
 import { Button, Card, Input, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
+import { useBrand } from '../context/BrandContext';
 
 interface Branch {
   id: number;
@@ -35,6 +36,9 @@ export default function AddUserScreen() {
       .then((result) => setBranches(result.branches ?? []))
       .catch(() => {});
   }, []);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const submit = async () => {
     if (!username.trim() || !email.trim() || password.length < 4 || !branchId) {
@@ -153,7 +157,7 @@ export default function AddUserScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Theme.gray50,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import { Calendar, DollarSign, CreditCard, Package, MapPin } from 'lucide-react-
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { ScreenHeader } from '../components/ui';
+import { useBrand } from '../context/BrandContext';
 
 interface EventItem {
   id: number;
@@ -56,6 +57,9 @@ export default function EventDetailScreen() {
   useEffect(() => {
     fetchEvent();
   }, [eventId]);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const fetchEvent = async () => {
     try {
@@ -216,7 +220,7 @@ export default function EventDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.background },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   errorContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },

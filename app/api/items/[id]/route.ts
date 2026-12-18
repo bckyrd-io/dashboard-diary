@@ -3,6 +3,7 @@ import { itemsTable } from '../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { eq, and, sql } from 'drizzle-orm';
 import { StockError } from '../../../../lib/stock';
+import { getTenant, unauthorized } from '../../../../lib/tenant';
 
 // PATCH accepts a partial item update — never trust the client with
 // structural fields (id, branchId, timestamps) or negative stock.
@@ -55,13 +56,16 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
 
   try {
     const item = await db
       .select()
       .from(itemsTable)
-      .where(eq(itemsTable.id, Number(id)))
+      .where(and(eq(itemsTable.id, Number(id)), eq(itemsTable.brandId, tenant.brandId)))
       .limit(1);
 
     if (!item || item.length === 0) {
@@ -80,6 +84,7 @@ export async function GET(
       .from(itemsTable)
       .where(
         and(
+          eq(itemsTable.brandId, tenant.brandId),
           sql`lower(btrim(${itemsTable.name})) = lower(btrim(${row.name}::text))`,
           sql`coalesce(${itemsTable.category}::text, '') = coalesce(${row.category}::text, '')`,
           sql`coalesce(${itemsTable.subCategory}::text, '') = coalesce(${row.subCategory}::text, '')`
@@ -100,6 +105,9 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
   const body = await req.json();
 
@@ -107,7 +115,7 @@ export async function PATCH(
     const updatedItem = await db
       .update(itemsTable)
       .set(sanitizePatch(body))
-      .where(eq(itemsTable.id, Number(id)))
+      .where(and(eq(itemsTable.id, Number(id)), eq(itemsTable.brandId, tenant.brandId)))
       .returning();
 
     if (!updatedItem || updatedItem.length === 0) {
@@ -128,12 +136,15 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await params;
 
   try {
     const deletedCount = await db
       .delete(itemsTable)
-      .where(eq(itemsTable.id, Number(id)))
+      .where(and(eq(itemsTable.id, Number(id)), eq(itemsTable.brandId, tenant.brandId)))
       .returning();
 
     if (!deletedCount || deletedCount.length === 0) {

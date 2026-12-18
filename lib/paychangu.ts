@@ -17,7 +17,7 @@ import {
   usersTable,
 } from '../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { assertStockAvailable, deductStock } from './stock';
 
 const OPERATOR_REF_IDS: Record<string, string> = {
@@ -89,6 +89,7 @@ export interface CartItem {
 
 export interface InitiateInput {
   chargeId: string;
+  brandId: number;
   amount: number;
   mobile: string;
   paymentMethod: 'airtel_money' | 'tnm_mpamba';
@@ -112,6 +113,7 @@ export async function initiateMomoCharge(input: InitiateInput) {
   await db
     .insert(paymentsTable)
     .values({
+      brandId: input.brandId,
       chargeId: input.chargeId,
       amount: Math.round(input.amount),
       paymentMethod: input.paymentMethod,
@@ -196,6 +198,9 @@ export async function fulfillPayment(chargeId: string) {
     await db.select().from(paymentsTable).where(eq(paymentsTable.chargeId, chargeId)).limit(1)
   )[0];
   if (!payment) throw new Error('Payment not found');
+  // The webhook has no session, so the tenant comes from the intent that
+  // /api/payments/initiate stamped with the caller's brand.
+  const brandId = payment.brandId;
   if (payment.status === 'success' && payment.eventId) {
     return { alreadyFulfilled: true as const, eventId: payment.eventId };
   }
@@ -234,6 +239,7 @@ export async function fulfillPayment(chargeId: string) {
       const inserted = await tx
         .insert(eventsTable)
         .values({
+          brandId,
           eventType: 'sale',
           financialType: 'Revenue',
           description: payment.description || `Sale - ${items.length} item(s)`,
@@ -250,10 +256,11 @@ export async function fulfillPayment(chargeId: string) {
         const sellingUser = await tx
           .select({ id: usersTable.id })
           .from(usersTable)
-          .where(eq(usersTable.id, Number(payment.userId)))
+          .where(and(eq(usersTable.id, Number(payment.userId)), eq(usersTable.brandId, brandId)))
           .limit(1);
         if (sellingUser.length > 0) {
           await tx.insert(performanceTable).values({
+            brandId,
             userId: sellingUser[0].id,
             activityId: inserted[0].id,
             status: 'Completed',
@@ -275,9 +282,13 @@ export async function fulfillPayment(chargeId: string) {
       for (const item of items) {
         const itemData = await tx.select().from(itemsTable).where(eq(itemsTable.id, Number(item.itemId))).limit(1);
         if (itemData[0] && itemData[0].reorderThreshold && itemData[0].quantity <= itemData[0].reorderThreshold) {
-          const admins = await tx.select().from(usersTable).where(eq(usersTable.role, 'admin'));
+          const admins = await tx
+            .select({ id: usersTable.id })
+            .from(usersTable)
+            .where(and(eq(usersTable.role, 'admin'), eq(usersTable.brandId, brandId)));
           for (const admin of admins) {
             await tx.insert(notificationsTable).values({
+              brandId,
               userId: admin.id,
               type: 'low_stock',
               title: 'Low Stock Alert',

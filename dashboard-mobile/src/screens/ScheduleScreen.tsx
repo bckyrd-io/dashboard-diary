@@ -15,6 +15,7 @@ import { Card, EmptyState, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { sendLocalNotification } from '../services/notifications';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { checkLowStockAndNotify } from '../services/lowStockBackgroundTask';
 
 interface CalendarEvent {
@@ -131,6 +132,9 @@ export default function ScheduleScreen() {
     setSelectedDate(day.dateString);
   };
 
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
+
   if (loading) {
     return (
       <View style={styles.loading}>
@@ -221,7 +225,7 @@ export default function ScheduleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Theme.muted },
   loadingText: { color: Theme.mutedForeground, marginTop: 12 },

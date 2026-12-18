@@ -9,7 +9,7 @@
 //
 // The choice is persisted in AsyncStorage as { mode, localAddress } and is
 // applied by src/services/http.ts on every request. No subnet scanning.
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -23,6 +23,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Cloud, HardDrive, RotateCcw } from 'lucide-react-native';
 import { Button, Card, Input, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
+import { useBrand } from '../context/BrandContext';
 import {
   clearServerConfig,
   getDefaultUrl,
@@ -84,6 +85,9 @@ export default function ConfigScreen() {
       };
     }, [runHealthCheck])
   );
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const handleSaveAndTest = async () => {
     let addressToSave: string | null = null;
@@ -259,7 +263,7 @@ export default function ConfigScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   content: { padding: 20, alignItems: 'center', paddingBottom: 40 },
   shell: { alignSelf: 'center' },

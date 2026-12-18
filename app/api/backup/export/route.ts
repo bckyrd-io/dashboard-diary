@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { db } from '../../../../drizzle/db';
 import {
   branchesTable,
@@ -13,54 +13,38 @@ import {
   schedulesTable,
   usersTable,
 } from '../../../../drizzle/db/schema';
+import { getTenant, unauthorized, forbidden, isBrandAdmin } from '../../../../lib/tenant';
 
-// Full JSON backup of the server database. Admin-only: the payload contains
-// password hashes so the restore can recreate working logins.
+// Full JSON backup of ONE brand's data. Admin-only: the payload contains
+// password hashes so the restore can recreate working logins for that brand.
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+  if (!isBrandAdmin(tenant)) return forbidden();
+
   try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
+    const brandId = tenant.brandId;
 
-    if (!userId) {
-      return NextResponse.json({ success: false, message: 'userId is required' }, { status: 400 });
-    }
+    const [branches, users, categories, items, events, performance, notifications, payments] =
+      await Promise.all([
+        db.select().from(branchesTable).where(eq(branchesTable.brandId, brandId)),
+        db.select().from(usersTable).where(eq(usersTable.brandId, brandId)),
+        db.select().from(categoriesTable).where(eq(categoriesTable.brandId, brandId)),
+        db.select().from(itemsTable).where(eq(itemsTable.brandId, brandId)),
+        db.select().from(eventsTable).where(eq(eventsTable.brandId, brandId)),
+        db.select().from(performanceTable).where(eq(performanceTable.brandId, brandId)),
+        db.select().from(notificationsTable).where(eq(notificationsTable.brandId, brandId)),
+        db.select().from(paymentsTable).where(eq(paymentsTable.brandId, brandId)),
+      ]);
 
-    const requester = await db
-      .select({ role: usersTable.role })
-      .from(usersTable)
-      .where(eq(usersTable.id, Number(userId)))
-      .limit(1);
-
-    const isAdmin =
-      requester.length > 0 && requester[0].role.trim().toLowerCase() === 'admin';
-
-    if (!isAdmin) {
-      return NextResponse.json({ success: false, message: 'Admin access required' }, { status: 403 });
-    }
-
-    const [
-      branches,
-      users,
-      categories,
-      items,
-      events,
-      eventItems,
-      schedules,
-      performance,
-      notifications,
-      payments,
-    ] = await Promise.all([
-      db.select().from(branchesTable),
-      db.select().from(usersTable),
-      db.select().from(categoriesTable),
-      db.select().from(itemsTable),
-      db.select().from(eventsTable),
-      db.select().from(eventItemsTable),
-      db.select().from(schedulesTable),
-      db.select().from(performanceTable),
-      db.select().from(notificationsTable),
-      db.select().from(paymentsTable),
-    ]);
+    // Children have no brand column of their own — they follow their event.
+    const eventIds = events.map((event) => event.id);
+    const eventItems = eventIds.length
+      ? await db.select().from(eventItemsTable).where(inArray(eventItemsTable.eventId, eventIds))
+      : [];
+    const schedules = eventIds.length
+      ? await db.select().from(schedulesTable).where(inArray(schedulesTable.activityId, eventIds))
+      : [];
 
     return NextResponse.json({
       success: true,

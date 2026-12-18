@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -22,6 +23,7 @@ import {
   type SyncResult,
 } from '../services/offline/sync';
 import { Theme } from '../constants/Theme';
+import { useBrand } from './BrandContext';
 
 interface OfflineContextValue {
   online: boolean;
@@ -46,6 +48,9 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   const userRef = useRef(user);
 
   userRef.current = user;
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const refreshStatus = useCallback(async () => {
     if (!offlineStorageReady()) return;
@@ -178,7 +183,7 @@ export function useOffline() {
   return ctx;
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1 },
   banner: {
     position: 'absolute',

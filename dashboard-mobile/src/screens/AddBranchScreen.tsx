@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Text, TouchableOpacity, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { api } from '../services/api';
 import { Button, Input, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
+import { useBrand } from '../context/BrandContext';
 
 export default function AddBranchScreen() {
   const navigation = useNavigation();
@@ -14,6 +15,8 @@ export default function AddBranchScreen() {
   const [location, setLocation] = useState('');
   const [tagId, setTagId] = useState('');
   const [loading, setLoading] = useState(false);
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const submit = async () => {
     if (!name.trim() || !location.trim())
@@ -70,7 +73,7 @@ export default function AddBranchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   form: {
     marginHorizontal: 16,

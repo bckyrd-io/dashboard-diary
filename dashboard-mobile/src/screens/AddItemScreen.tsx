@@ -21,6 +21,7 @@ import DateTimePicker from '@expo/ui/community/datetime-picker';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { ScreenHeader } from '../components/ui';
+import { useBrand } from '../context/BrandContext';
 
 interface Item {
   id: number;
@@ -88,6 +89,8 @@ function SelectRow({
   onChange: (value: string) => void;
   hint?: string;
 }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -195,6 +198,9 @@ export default function AddItemScreen() {
       fetchCategories();
     }, [fetchCategories])
   );
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const pickImage = async (mode: 'gallery' | 'camera') => {
     if (imageLoading) return;
@@ -563,7 +569,7 @@ export default function AddItemScreen() {
             style={styles.input}
             value={barcode}
             onChangeText={setBarcode}
-            placeholder="e.g. TSL-OF-001"
+            placeholder="e.g. SKU-001"
             placeholderTextColor={Theme.gray400}
             autoCapitalize="characters"
           />
@@ -677,7 +683,7 @@ export default function AddItemScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.background },
   content: { padding: 16, paddingBottom: 40 },
   formShell: { alignSelf: 'center' },

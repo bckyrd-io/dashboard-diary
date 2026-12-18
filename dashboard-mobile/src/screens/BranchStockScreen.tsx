@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -24,6 +24,7 @@ import { api } from '../services/api';
 import { Card, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { useTransfer } from '../context/TransferContext';
+import { useBrand } from '../context/BrandContext';
 import { confirmDialog } from '../utils/confirm';
 
 interface Item {
@@ -215,6 +216,9 @@ export default function BranchStockScreen() {
   const currentSelectedCount = isCurrentSource ? transferItems.length : 0;
   const currentTotalQuantity = isCurrentSource ? itemCount : 0;
 
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
+
   if (loading && !refreshing) {
     return (
       <View style={styles.loadingContainer}>
@@ -390,7 +394,7 @@ export default function BranchStockScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   listContent: { paddingHorizontal: 16, paddingBottom: 40 },

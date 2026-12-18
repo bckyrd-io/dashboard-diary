@@ -1,8 +1,9 @@
 import { db } from '../../../drizzle/db';
 import { eventsTable, eventItemsTable, itemsTable, branchesTable, schedulesTable } from '../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { eq, and, or, SQL, sql } from 'drizzle-orm';
+import { eq, and, or, inArray, SQL, sql } from 'drizzle-orm';
 import { assertStockAvailable, deductStock, addStock, StockError } from '../../../lib/stock';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 // Events dated today or later also appear on the calendar via a schedule row.
 function isSchedulable(date?: string): boolean {
@@ -12,6 +13,9 @@ function isSchedulable(date?: string): boolean {
 }
 
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const { searchParams } = new URL(req.url);
     const eventType = searchParams.get('event_type');
@@ -20,7 +24,7 @@ export async function GET(req: Request) {
     const dateTo = searchParams.get('date_to');
     const includeItems = searchParams.get('includeItems') === 'true';
 
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [eq(eventsTable.brandId, tenant.brandId)];
 
     if (eventType) {
       conditions.push(eq(eventsTable.eventType, eventType));
@@ -34,14 +38,15 @@ export async function GET(req: Request) {
       );
     }
 
-    const events = conditions.length > 0
-      ? await db.select().from(eventsTable).where(and(...conditions))
-      : await db.select().from(eventsTable);
+    const events = await db.select().from(eventsTable).where(and(...conditions));
 
     // Offline sync/backup pulls need the line items for sales/transfers in a
     // single request. Default response shape is unchanged.
     if (includeItems) {
-      const eventItems = await db.select().from(eventItemsTable);
+      const eventIds = events.map((event) => event.id);
+      const eventItems = eventIds.length
+        ? await db.select().from(eventItemsTable).where(inArray(eventItemsTable.eventId, eventIds))
+        : [];
       return NextResponse.json({ success: true, events, eventItems });
     }
 
@@ -53,6 +58,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const body = await req.json();
   const {
     eventType,
@@ -77,11 +85,25 @@ export async function POST(req: Request) {
       const existingEvent = await db
         .select()
         .from(eventsTable)
-        .where(eq(eventsTable.clientOpId, String(clientOpId)))
+        .where(and(eq(eventsTable.clientOpId, String(clientOpId)), eq(eventsTable.brandId, tenant.brandId)))
         .limit(1);
 
       if (existingEvent.length > 0) {
         return NextResponse.json({ success: true, event: existingEvent[0], duplicate: true });
+      }
+    }
+
+    // Client-supplied branches must belong to this brand.
+    for (const rawBranchId of [branchId, toBranchId]) {
+      if (rawBranchId) {
+        const branch = await db
+          .select({ id: branchesTable.id })
+          .from(branchesTable)
+          .where(and(eq(branchesTable.id, Number(rawBranchId)), eq(branchesTable.brandId, tenant.brandId)))
+          .limit(1);
+        if (!branch.length) {
+          return NextResponse.json({ success: false, message: 'Branch not found' }, { status: 400 });
+        }
       }
     }
 
@@ -102,8 +124,18 @@ export async function POST(req: Request) {
     }
 
     const newEvent = await db.transaction(async (tx) => {
-      // Validate stock availability up front so a bad cart never writes rows.
+      // Every line item must be one of this brand's rows before we touch it.
       if (items && items.length > 0) {
+        const itemIds = [...new Set<number>(items.map((item: { itemId: number }) => Number(item.itemId)))];
+        const owned = await tx
+          .select({ id: itemsTable.id })
+          .from(itemsTable)
+          .where(and(inArray(itemsTable.id, itemIds), eq(itemsTable.brandId, tenant.brandId)));
+        if (owned.length !== itemIds.length) {
+          throw new StockError('One of the items no longer exists', 400);
+        }
+
+        // Validate stock availability up front so a bad cart never writes rows.
         if (eventType === 'sale') {
           await assertStockAvailable(items, {}, tx);
         } else if (eventType === 'transfer' && branchId) {
@@ -114,6 +146,7 @@ export async function POST(req: Request) {
       const inserted = await tx
         .insert(eventsTable)
         .values({
+          brandId: tenant.brandId,
           eventType,
           financialType: financialType || (eventType === 'sale' ? 'Revenue' : 'Neutral'),
           description: description || (eventType === 'transfer' ? 'Stock Transfer' : `${eventType} event`),
@@ -190,7 +223,7 @@ export async function POST(req: Request) {
             const sourceRows = await tx
               .select()
               .from(itemsTable)
-              .where(eq(itemsTable.id, Number(item.itemId)))
+              .where(and(eq(itemsTable.id, Number(item.itemId)), eq(itemsTable.brandId, tenant.brandId)))
               .limit(1);
 
             if (sourceRows.length > 0) {
@@ -207,6 +240,7 @@ export async function POST(req: Request) {
                 .where(
                   and(
                     eq(itemsTable.branchId, Number(toBranchId)),
+                    eq(itemsTable.brandId, tenant.brandId),
                     sql`lower(btrim(${itemsTable.name})) = lower(btrim(${src.name}))`
                   )
                 )
@@ -233,6 +267,7 @@ export async function POST(req: Request) {
                 }
 
                 await tx.insert(itemsTable).values({
+                  brandId: tenant.brandId,
                   name: src.name,
                   category: src.category,
                   subCategory: src.subCategory,

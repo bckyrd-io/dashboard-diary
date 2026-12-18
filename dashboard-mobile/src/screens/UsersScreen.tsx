@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -15,6 +15,7 @@ import { api } from '../services/api';
 import { Badge, Button, Card, EmptyState, ErrorState, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 
 interface User {
   id: number;
@@ -50,6 +51,9 @@ export default function UsersScreen() {
   }, [user?.id]);
 
   useFocusEffect(useCallback(() => { fetchUsers(); }, [fetchUsers]));
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   if (loading)
     return (
@@ -121,7 +125,7 @@ export default function UsersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Theme.muted },
   userRow: { flexDirection: 'row', alignItems: 'center' },

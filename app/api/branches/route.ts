@@ -1,12 +1,16 @@
 import { db } from '../../../drizzle/db';
 import { branchesTable, itemsTable } from '../../../drizzle/db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 // Create Branch
 // `tagId` is optional: the NFC tag ID of the workstation tag at this branch
 // (e.g. "STATION-001"), used by /api/workstations/by-tag for staff check-ins.
 export async function POST(req: Request) {
+    const tenant = await getTenant(req);
+    if (!tenant) return unauthorized();
+
     const { name, location, tagId } = await req.json();
 
     if (!name || !location) {
@@ -18,6 +22,7 @@ export async function POST(req: Request) {
 
     try {
         const [newBranch] = await db.insert(branchesTable).values({
+            brandId: tenant.brandId,
             name,
             location,
             tagId: cleanTagId,
@@ -36,7 +41,10 @@ export async function POST(req: Request) {
 }
 
 // Get All Branches with Additional Metrics (inventory count per branch)
-export async function GET() {
+export async function GET(req: Request) {
+    const tenant = await getTenant(req);
+    if (!tenant) return unauthorized();
+
     try {
         const branchesWithItemCount = await db
             .select({
@@ -50,6 +58,7 @@ export async function GET() {
             })
             .from(branchesTable)
             .leftJoin(itemsTable, eq(itemsTable.branchId, branchesTable.id))
+            .where(eq(branchesTable.brandId, tenant.brandId))
             .groupBy(branchesTable.id, branchesTable.name, branchesTable.location);
 
         return NextResponse.json({ success: true, branches: branchesWithItemCount });
@@ -63,6 +72,9 @@ export async function GET() {
 // `tagId` is settable/clearable: send a non-empty string to assign it, an
 // empty string (or null) to remove it. Omit the key to leave it unchanged.
 export async function PATCH(req: Request) {
+    const tenant = await getTenant(req);
+    if (!tenant) return unauthorized();
+
     const body = await req.json();
     const { id, name, location } = body;
     const hasTagId = 'tagId' in body;
@@ -79,7 +91,7 @@ export async function PATCH(req: Request) {
 
         const updatedBranch = await db.update(branchesTable)
             .set(values)
-            .where(eq(branchesTable.id, Number(id)))
+            .where(and(eq(branchesTable.id, Number(id)), eq(branchesTable.brandId, tenant.brandId)))
             .returning();
 
         if (!updatedBranch || updatedBranch.length === 0) {
@@ -100,11 +112,14 @@ export async function PATCH(req: Request) {
 
 // Delete Branch
 export async function DELETE(req: Request) {
+    const tenant = await getTenant(req);
+    if (!tenant) return unauthorized();
+
     const { id } = await req.json();
 
     try {
         const deletedBranch = await db.delete(branchesTable)
-            .where(eq(branchesTable.id, Number(id)))
+            .where(and(eq(branchesTable.id, Number(id)), eq(branchesTable.brandId, tenant.brandId)))
             .returning();
 
         if (!deletedBranch || deletedBranch.length === 0) {

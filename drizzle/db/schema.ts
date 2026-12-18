@@ -1,10 +1,23 @@
-import { integer, pgTable, serial, text, varchar, timestamp, date, boolean, check } from 'drizzle-orm/pg-core';
+import { integer, pgTable, serial, text, varchar, timestamp, date, boolean, check, uniqueIndex } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
+
+// Brands Table — the tenant every other row belongs to (white-label).
+// One row per purchasing client; its admin login owns the row. The `accent`
+// value is one of the six brand color presets the client picks in Settings.
+export const brandsTable = pgTable('brands', {
+  id: serial('id').primaryKey(),
+  code: varchar('code', { length: 50 }).notNull().unique(), // stable identifier, e.g. DEFAULT
+  name: varchar('name', { length: 255 }).notNull(), // display name shown across the app
+  accent: varchar('accent', { length: 30 }).notNull().default('green'), // green | blue | purple | orange | red | teal
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdateFn(() => new Date()),
+});
 
 // Branches Table (holds the NFC tag of the branch's station — absorbed the
 // old workstations table: one tag per branch)
 export const branchesTable = pgTable('branches', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
   name: varchar('name', { length: 255 }).notNull(),
   location: varchar('location', { length: 255 }).notNull(),
   tagId: varchar('tag_id', { length: 100 }).unique(), // NFC tag scanned at check-in
@@ -15,6 +28,7 @@ export const branchesTable = pgTable('branches', {
 // Users Table (extended with push_token)
 export const usersTable = pgTable('users', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id), // the client this account belongs to
   username: varchar('username', { length: 255 }).notNull().unique(),
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   email: varchar('email', { length: 255 }).notNull().unique(),
@@ -29,9 +43,10 @@ export const usersTable = pgTable('users', {
 // Items Table (was resourcesTable)
 export const itemsTable = pgTable('items', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
   name: varchar('name', { length: 255 }).notNull(),
   category: varchar('category', { length: 50 }).notNull().default('physical-product'), // physical-product | service
-  subCategory: varchar('sub_category', { length: 100 }), // Office Shoes, Casual Shoes, etc.
+  subCategory: varchar('sub_category', { length: 100 }), // free-text product line, e.g. "Bulk", "Retail pack"
   barcode: varchar('barcode', { length: 255 }).unique(), // nullable, not all items have barcode
   sku: varchar('sku', { length: 100 }), // optional internal code
   price: integer('price').notNull().default(0), // sell price
@@ -49,16 +64,21 @@ export const itemsTable = pgTable('items', {
   check('items_quantity_not_negative', sql`quantity >= 0`),
 ]);
 
-// Categories Table (dynamic product categories — Office Shoes, Casual Shoes, etc.)
+// Categories Table (dynamic product categories — scoped per brand)
 export const categoriesTable = pgTable('categories', {
   id: serial('id').primaryKey(),
-  name: varchar('name', { length: 100 }).notNull().unique(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
+  name: varchar('name', { length: 100 }).notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+}, (t) => [
+  // Two brands may both have a "Beverages" category; one brand may not have it twice.
+  uniqueIndex('categories_brand_name_unique').on(t.brandId, t.name),
+]);
 
 // Events Table (was activitiesTable)
 export const eventsTable = pgTable('events', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
   eventType: varchar('event_type', { length: 50 }).notNull(), // sale, transfer, receiving, adjustment
   financialType: varchar('financial_type', { length: 50 }).notNull(), // Revenue, Expense, Neutral
   description: varchar('description', { length: 255 }).notNull(),
@@ -108,6 +128,7 @@ export const schedulesTable = pgTable('schedules', {
 //          activityId null, status stays the 'assignment' default.
 export const performanceTable = pgTable('performance', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
   userId: integer('user_id')
     .notNull()
     .references(() => usersTable.id, { onDelete: 'cascade' }),
@@ -124,6 +145,7 @@ export const performanceTable = pgTable('performance', {
 // Payments Table (PayChangu intent — pending until the gateway verifies it)
 export const paymentsTable = pgTable('payments', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
   chargeId: varchar('charge_id', { length: 100 }).notNull().unique(), // our unique tx id sent to PayChangu
   gatewayReference: varchar('gateway_reference', { length: 255 }), // PayChangu trans/reference id
   amount: integer('amount').notNull().default(0),
@@ -143,6 +165,7 @@ export const paymentsTable = pgTable('payments', {
 // Notifications Table (NEW)
 export const notificationsTable = pgTable('notifications', {
   id: serial('id').primaryKey(),
+  brandId: integer('brand_id').notNull().references(() => brandsTable.id),
   userId: integer('user_id')
     .notNull()
     .references(() => usersTable.id, { onDelete: 'cascade' }),
@@ -156,12 +179,24 @@ export const notificationsTable = pgTable('notifications', {
 });
 
 // Relations
+export const brandsRelations = relations(brandsTable, ({ many }) => ({
+  branches: many(branchesTable),
+  users: many(usersTable),
+  items: many(itemsTable),
+  categories: many(categoriesTable),
+  events: many(eventsTable),
+}));
+
 export const branchesRelations = relations(branchesTable, ({ many }) => ({
   users: many(usersTable),
   items: many(itemsTable),
 }));
 
 export const usersRelations = relations(usersTable, ({ one, many }) => ({
+  brand: one(brandsTable, {
+    fields: [usersTable.brandId],
+    references: [brandsTable.id],
+  }),
   branch: one(branchesTable, {
     fields: [usersTable.branchId],
     references: [branchesTable.id],

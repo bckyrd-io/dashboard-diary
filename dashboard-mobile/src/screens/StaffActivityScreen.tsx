@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, FlatList, StyleSheet, TextInput, TouchableOpacity, ActivityIndicator, Alert, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
@@ -8,6 +8,7 @@ import { Theme } from '../constants/Theme';
 import { getEmployeeById, getCheckInsForStaff, getSalesForStaff } from '../services/staffData';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 
 type ParamList = { StaffActivity: { staffId: number } };
 
@@ -157,6 +158,9 @@ export default function StaffActivityScreen() {
     if (!q) return options;
     return options.filter((o) => o.label.toLowerCase().includes(q));
   }, [options, search]);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const ensureActivityId = async (option: ActivityOption): Promise<number | null> => {
     if (option.activityId) return option.activityId;
@@ -359,7 +363,7 @@ export default function StaffActivityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   cardTitle: { fontSize: 14, fontWeight: '700', color: Theme.foreground, marginBottom: 10 },
   sectionLabel: { fontSize: 13, fontWeight: '600', color: Theme.foreground, marginBottom: 8, marginTop: 4 },
   emptyAssignments: { fontSize: 13, color: Theme.mutedForeground },

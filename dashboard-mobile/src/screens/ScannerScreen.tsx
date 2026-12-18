@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { ChevronLeft, Flashlight, FlashlightOff } from 'lucide-react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCart } from '../context/CartContext';
+import { useBrand } from '../context/BrandContext';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { notifyLowStockForItem } from '../services/lowStockBackgroundTask';
@@ -41,6 +42,9 @@ export default function ScannerScreen() {
       requestPermission();
     }
   }, [permission]);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const handleBarcodeScanned = async ({ data }: { data: string }) => {
     if (scanned || loading) return;
@@ -216,7 +220,7 @@ export default function ScannerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   camera: { flex: 1 },
   overlay: {

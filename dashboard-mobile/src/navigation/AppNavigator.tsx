@@ -1,4 +1,4 @@
-import React, { ComponentType } from 'react';
+import React, { ComponentType, useMemo } from 'react';
 import { Text, View, TouchableOpacity, StyleSheet } from 'react-native';
 import {
   createDrawerNavigator,
@@ -30,6 +30,7 @@ import LandingScreen from '../screens/LandingScreen';
 import ConfigScreen from '../screens/ConfigScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { Theme } from '../constants/Theme';
 import {
   BarChart3,
@@ -76,14 +77,16 @@ function DrawerMenu({
   user,
   navigation,
 }: DrawerContentComponentProps & { logout: () => void; user: { username: string; role: string } }) {
+  const { version, brandName } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <DrawerContentScrollView
       style={{ backgroundColor: Theme.background }}
       contentContainerStyle={{ flex: 1, paddingTop: 8 }}
     >
       <View style={styles.drawerHeader}>
-        <Text style={styles.drawerTitle}>Mobile Retail System</Text>
-        <Text style={styles.drawerSub}>The Sneaker Lounge Mw</Text>
+        <Text style={styles.drawerTitle}>{brandName}</Text>
+        <Text style={styles.drawerSub}>{brandName}</Text>
       </View>
       {menuItems.map(({ name, label, Icon }) => (
         <DrawerItem
@@ -181,7 +184,7 @@ export default function AppNavigator() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   drawerHeader: {
     paddingHorizontal: 20, paddingVertical: 20,
     borderBottomWidth: 1, borderBottomColor: Theme.border, marginBottom: 8,

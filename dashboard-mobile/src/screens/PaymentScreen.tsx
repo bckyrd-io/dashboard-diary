@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { CreditCard, Smartphone, Banknote, CheckCircle2, WifiOff } from 'lucide-
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useOffline } from '../context/OfflineContext';
+import { useBrand } from '../context/BrandContext';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { ScreenHeader, Card } from '../components/ui';
@@ -255,6 +256,9 @@ export default function PaymentScreen() {
     navigation.goBack();
   };
 
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
+
   // ── Paid success state ─────────────────────────────────────────────────────
   if (paidResult) {
     return (
@@ -402,7 +406,7 @@ export default function PaymentScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   content: { padding: 16, paddingBottom: 40 },
   summaryCard: { marginBottom: 14 },

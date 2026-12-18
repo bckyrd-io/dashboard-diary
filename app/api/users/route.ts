@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '../../../drizzle/db';
-import { usersTable } from '../../../drizzle/db/schema';
-import { eq } from 'drizzle-orm';
+import { branchesTable, usersTable } from '../../../drizzle/db/schema';
+import { eq, and } from 'drizzle-orm';
 import bcrypt from 'bcryptjs'; // For password hashing
-import { getSessionUserId } from '../../../lib/auth';
+import { getTenant, unauthorized, forbidden, isBrandAdmin } from '../../../lib/tenant';
 
 // Roles a user can be created with (matches schema defaults / seed data).
 // Only two roles exist: admin and Cashier — both are staff members.
@@ -11,13 +11,10 @@ const ALLOWED_ROLES = ['admin', 'Cashier'];
 
 // Handle POST requests to create a new user
 export async function POST(req: NextRequest) {
-    const requesterId = getSessionUserId(req);
-    if (!requesterId) return NextResponse.json({ success: false, message: 'Authentication required' }, { status: 401 });
+    const tenant = await getTenant(req);
+    if (!tenant) return unauthorized();
 
-    const requester = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
-    if (!requester.length || requester[0].role.trim().toLowerCase() !== 'admin') {
-        return NextResponse.json({ success: false, message: 'Admin access required' }, { status: 403 });
-    }
+    if (!isBrandAdmin(tenant)) return forbidden();
 
     const { username, email, password, branchId, profilePicture, role } = await req.json();
 
@@ -33,6 +30,17 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, message: 'Invalid branch id' }, { status: 400 });
     }
 
+    // The branch must belong to this tenant's brand — never link a user to
+    // another brand's branch.
+    const branch = await db
+        .select({ id: branchesTable.id })
+        .from(branchesTable)
+        .where(and(eq(branchesTable.id, parsedBranchId), eq(branchesTable.brandId, tenant.brandId)))
+        .limit(1);
+    if (!branch.length) {
+        return NextResponse.json({ success: false, message: 'Branch not found' }, { status: 400 });
+    }
+
     // Resolve the requested role case-insensitively; default to Cashier
     const requestedRole = typeof role === 'string' ? role.trim().toLowerCase() : '';
     const resolvedRole = ALLOWED_ROLES.find((r) => r.toLowerCase() === requestedRole) ?? 'Cashier';
@@ -42,6 +50,7 @@ export async function POST(req: NextRequest) {
 
         // Insert the new user into the database
         const [user] = await db.insert(usersTable).values({
+            brandId: tenant.brandId,
             username,
             email,
             passwordHash, // Store hashed password
@@ -67,12 +76,10 @@ export async function POST(req: NextRequest) {
 // Identity is derived from the signed session, never from query parameters.
 export async function GET(req: NextRequest) {
     try {
-        const requesterId = getSessionUserId(req);
-        if (!requesterId) return NextResponse.json({ success: false, message: 'Authentication required' }, { status: 401 });
+        const tenant = await getTenant(req);
+        if (!tenant) return unauthorized();
 
-        const requester = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
-        if (!requester.length) return NextResponse.json({ success: false, message: 'User not found' }, { status: 401 });
-        const isAdmin = requester[0].role.trim().toLowerCase() === 'admin';
+        const isAdmin = isBrandAdmin(tenant);
 
         // Never expose password hashes to clients
         const safeColumns = {
@@ -85,11 +92,12 @@ export async function GET(req: NextRequest) {
         };
 
         if (!isAdmin) {
-            const self = await db.select(safeColumns).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
+            const self = await db.select(safeColumns).from(usersTable).where(eq(usersTable.id, tenant.userId)).limit(1);
             return NextResponse.json({ success: true, users: self });
         }
 
-        const users = await db.select(safeColumns).from(usersTable);
+        // Only this brand's users — never another tenant's accounts.
+        const users = await db.select(safeColumns).from(usersTable).where(eq(usersTable.brandId, tenant.brandId));
         return NextResponse.json({ success: true, users });
     } catch (error: unknown) {
         if (error instanceof Error) {

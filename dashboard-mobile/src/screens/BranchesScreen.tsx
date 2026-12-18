@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -27,6 +27,7 @@ import { api } from '../services/api';
 import { Button, Card, EmptyState, ErrorState, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { useTransfer } from '../context/TransferContext';
 import { confirmDialog } from '../utils/confirm';
 
@@ -82,6 +83,9 @@ export default function BranchesScreen() {
       fetchBranches();
     }, [])
   );
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const executeTransfer = async (destBranch: Branch) => {
     if (!sourceBranchId || transferItems.length === 0) return;
@@ -295,7 +299,7 @@ export default function BranchesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Theme.muted },
   addButton: {

@@ -1,12 +1,16 @@
 import { db } from '../../../drizzle/db';
 import { branchesTable } from '../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { asc, isNotNull } from 'drizzle-orm';
+import { asc, and, isNotNull, eq } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 // Workstations were folded into branches: a "station" is simply a branch with
 // an NFC tag assigned (branches.tag_id). Response shape kept identical to the
 // old /api/workstations table read.
-export async function GET() {
+export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const rows = await db
       .select({
@@ -17,7 +21,7 @@ export async function GET() {
         updatedAt: branchesTable.updatedAt,
       })
       .from(branchesTable)
-      .where(isNotNull(branchesTable.tagId))
+      .where(and(isNotNull(branchesTable.tagId), eq(branchesTable.brandId, tenant.brandId)))
       .orderBy(asc(branchesTable.id));
 
     return NextResponse.json({ success: true, workstations: rows });

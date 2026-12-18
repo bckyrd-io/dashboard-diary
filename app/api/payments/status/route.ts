@@ -1,13 +1,17 @@
 import { NextResponse } from 'next/server';
 import { db } from '../../../../drizzle/db';
 import { paymentsTable } from '../../../../drizzle/db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { fulfillPayment, markPaymentFailed, serverError, verifyMomoCharge } from '../../../../lib/paychangu';
+import { getTenant, unauthorized } from '../../../../lib/tenant';
 
 // Poll this after initiating a charge. Verifies with PayChangu server-side and
 // records the sale only when the gateway says it succeeded.
 // GET /api/payments/status?chargeId=ch-...
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const { searchParams } = new URL(req.url);
     const chargeId = searchParams.get('chargeId');
@@ -17,7 +21,11 @@ export async function GET(req: Request) {
     }
 
     const payment = (
-      await db.select().from(paymentsTable).where(eq(paymentsTable.chargeId, chargeId)).limit(1)
+      await db
+        .select()
+        .from(paymentsTable)
+        .where(and(eq(paymentsTable.chargeId, chargeId), eq(paymentsTable.brandId, tenant.brandId)))
+        .limit(1)
     )[0];
     if (!payment) {
       return serverError('Payment not found', 404);

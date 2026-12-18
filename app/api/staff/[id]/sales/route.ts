@@ -2,8 +2,12 @@ import { db } from '../../../../../drizzle/db';
 import { eventsTable, performanceTable } from '../../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { desc, eq, and } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../../../lib/tenant';
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const { id } = await params;
     const rows = await db
@@ -14,7 +18,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       })
       .from(performanceTable)
       .innerJoin(eventsTable, eq(eventsTable.id, performanceTable.activityId))
-      .where(and(eq(performanceTable.userId, Number(id)), eq(eventsTable.eventType, 'sale')))
+      .where(
+        and(
+          eq(performanceTable.userId, Number(id)),
+          eq(performanceTable.brandId, tenant.brandId),
+          eq(eventsTable.eventType, 'sale')
+        )
+      )
       .orderBy(desc(eventsTable.createdAt));
 
     const sales = rows.map((r) => ({

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import {
 import { useCart, CartItem } from '../context/CartContext';
 import { useOffline } from '../context/OfflineContext';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { checkLowStockAndNotify, notifyLowStockForItem } from '../services/lowStockBackgroundTask';
@@ -170,6 +171,9 @@ export default function CheckoutScreen() {
       fetchStocks();
     }, [])
   );
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const handleSelectPastSale = async (sale: SaleEvent) => {
     setLoading(true);
@@ -548,7 +552,7 @@ export default function CheckoutScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.background },
   editBanner: {
     flexDirection: 'row',

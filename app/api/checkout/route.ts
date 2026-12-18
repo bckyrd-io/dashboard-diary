@@ -1,10 +1,14 @@
 import { db } from '../../../drizzle/db';
 import { eventsTable, eventItemsTable, itemsTable, notificationsTable, performanceTable, usersTable } from '../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { assertStockAvailable, deductStock, StockError } from '../../../lib/stock';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 export async function POST(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const body = await req.json();
   const { items, paymentMethod, description, paymentReference, userId, clientOpId } = body;
 
@@ -15,7 +19,7 @@ export async function POST(req: Request) {
       const existingEvent = await db
         .select()
         .from(eventsTable)
-        .where(eq(eventsTable.clientOpId, String(clientOpId)))
+        .where(and(eq(eventsTable.clientOpId, String(clientOpId)), eq(eventsTable.brandId, tenant.brandId)))
         .limit(1);
 
       if (existingEvent.length > 0) {
@@ -25,6 +29,19 @@ export async function POST(req: Request) {
           duplicate: true,
           message: 'Checkout already processed',
         });
+      }
+    }
+
+    // Every line item must belong to this brand — otherwise a crafted cart
+    // could sell (and deduct) another tenant's stock.
+    const requestedIds = [...new Set<number>((items ?? []).map((item: { itemId: unknown }) => Number(item.itemId)))];
+    if (requestedIds.length > 0) {
+      const owned = await db
+        .select({ id: itemsTable.id })
+        .from(itemsTable)
+        .where(and(inArray(itemsTable.id, requestedIds), eq(itemsTable.brandId, tenant.brandId)));
+      if (owned.length !== requestedIds.length) {
+        return NextResponse.json({ success: false, message: 'Item not found' }, { status: 400 });
       }
     }
 
@@ -42,6 +59,7 @@ export async function POST(req: Request) {
       const inserted = await tx
         .insert(eventsTable)
         .values({
+          brandId: tenant.brandId,
           eventType: 'sale',
           financialType: 'Revenue',
           description: description || `Sale - ${items.length} item(s)`,
@@ -60,11 +78,12 @@ export async function POST(req: Request) {
         const sellingUser = await tx
           .select({ id: usersTable.id })
           .from(usersTable)
-          .where(eq(usersTable.id, Number(userId)))
+          .where(and(eq(usersTable.id, Number(userId)), eq(usersTable.brandId, tenant.brandId)))
           .limit(1);
 
         if (sellingUser.length > 0) {
           await tx.insert(performanceTable).values({
+            brandId: tenant.brandId,
             userId: sellingUser[0].id,
             activityId: inserted[0].id,
             status: 'Completed',
@@ -86,11 +105,19 @@ export async function POST(req: Request) {
 
       // Preserve the existing admin-facing database alert behavior.
       for (const item of items) {
-        const itemData = await tx.select().from(itemsTable).where(eq(itemsTable.id, Number(item.itemId))).limit(1);
+        const itemData = await tx
+          .select()
+          .from(itemsTable)
+          .where(and(eq(itemsTable.id, Number(item.itemId)), eq(itemsTable.brandId, tenant.brandId)))
+          .limit(1);
         if (itemData[0] && itemData[0].reorderThreshold && itemData[0].quantity <= itemData[0].reorderThreshold) {
-          const admins = await tx.select().from(usersTable).where(eq(usersTable.role, 'admin'));
+          const admins = await tx
+            .select({ id: usersTable.id })
+            .from(usersTable)
+            .where(and(eq(usersTable.role, 'admin'), eq(usersTable.brandId, tenant.brandId)));
           for (const admin of admins) {
             await tx.insert(notificationsTable).values({
+              brandId: tenant.brandId,
               userId: admin.id,
               type: 'low_stock',
               title: 'Low Stock Alert',

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,7 @@ import {
   Employee,
 } from '../services/staffData';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { Tag } from 'lucide-react-native';
 
 function formatTime(iso?: string) {
@@ -161,6 +162,9 @@ export default function StaffScreen() {
         (item) => item.username?.toLowerCase() === user?.username?.toLowerCase()
       );
 
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
+
   if (loading) {
     return (
       <View style={styles.loading}>
@@ -234,7 +238,7 @@ export default function StaffScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Theme.muted },
   loadingText: { color: Theme.mutedForeground, marginTop: 12 },

@@ -2,12 +2,16 @@ import { db } from '../../../../drizzle/db';
 import { performanceTable, branchesTable, usersTable } from '../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { eq, and, sql } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../../lib/tenant';
 
 // Record an NFC check-in. Check-ins live in the performance table as
 // type='checkin' rows (the old staff_checkins table was merged into it).
 // The tag must be assigned to a branch (branches.tag_id) — unknown tags are
 // rejected with a clear message instead of silently auto-creating stations.
 export async function POST(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const body = await req.json();
     const staffId = Number(body.staffId);
@@ -21,14 +25,22 @@ export async function POST(req: Request) {
       );
     }
 
-    const user = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, staffId)).limit(1);
+    const user = await db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(and(eq(usersTable.id, staffId), eq(usersTable.brandId, tenant.brandId)))
+      .limit(1);
     if (user.length === 0) {
       return NextResponse.json({ success: false, message: 'Staff member not found' }, { status: 404 });
     }
 
-    // Resolve the branch that owns this tag.
+    // Resolve the branch that owns this tag — only this brand's branches.
     const branch = (
-      await db.select().from(branchesTable).where(eq(branchesTable.tagId, tagId)).limit(1)
+      await db
+        .select()
+        .from(branchesTable)
+        .where(and(eq(branchesTable.tagId, tagId), eq(branchesTable.brandId, tenant.brandId)))
+        .limit(1)
     )[0];
     if (!branch) {
       return NextResponse.json(
@@ -40,6 +52,7 @@ export async function POST(req: Request) {
     const inserted = await db
       .insert(performanceTable)
       .values({
+        brandId: tenant.brandId,
         userId: staffId,
         type: 'checkin',
         tagId,

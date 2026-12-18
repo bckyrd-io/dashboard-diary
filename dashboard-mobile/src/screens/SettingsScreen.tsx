@@ -1,11 +1,13 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Alert, Platform } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, Alert, Platform, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Database, Download, Upload, Info, RefreshCw } from 'lucide-react-native';
-import { ScreenHeader, Card, Button } from '../components/ui';
+import { Check, Database, Download, Palette, Upload, Info, RefreshCw } from 'lucide-react-native';
+import { ScreenHeader, Card, Button, Input } from '../components/ui';
 import { Theme } from '../constants/Theme';
+import { BRAND_ACCENTS, BRAND_ACCENT_KEYS, BRAND_ACCENT_LABELS, type BrandAccent } from '../constants/brandColors';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { useOffline } from '../context/OfflineContext';
 import { isOfflineDbAvailable } from '../services/offline/db';
 import { clearOfflineData } from '../services/offline/repository';
@@ -43,6 +45,42 @@ export default function SettingsScreen() {
       refreshStatus();
     }, [refreshStatus])
   );
+
+  const { brandName, accent, version, saveBrand } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
+
+  const [brandNameDraft, setBrandNameDraft] = useState(brandName);
+  const [brandAccent, setBrandAccent] = useState<BrandAccent>(accent);
+  const [savingBrand, setSavingBrand] = useState(false);
+
+  // Keep the prefill in sync when the profile arrives/changes (server refresh
+  // often lands just after this screen mounts).
+  useEffect(() => {
+    setBrandNameDraft(brandName);
+  }, [brandName]);
+  useEffect(() => {
+    setBrandAccent(accent);
+  }, [accent]);
+
+  const handleSaveBrand = async () => {
+    setSavingBrand(true);
+    try {
+      const synced = await saveBrand(
+        { name: brandNameDraft, accent: brandAccent },
+        { sync: true }
+      );
+      if (synced) {
+        Alert.alert('Brand saved', 'Your brand name and color were saved to the server.');
+      } else {
+        Alert.alert(
+          'Saved on this device only',
+          'The server could not be reached (or you are not allowed to change it). The brand still applies on this device.'
+        );
+      }
+    } finally {
+      setSavingBrand(false);
+    }
+  };
 
   const messageOf = (error: unknown) =>
     error instanceof Error ? error.message : 'Something went wrong';
@@ -276,9 +314,75 @@ export default function SettingsScreen() {
               <Info size={14} color={Theme.mutedForeground} style={{ marginTop: 2 }} />
               <Text style={styles.noticeText}>
                 Backups may include sensitive data such as password hashes. Share only with
-                trusted destinations. Import replaces all data on the server.
+                trusted destinations. Import replaces all data for your brand on the server.
               </Text>
             </View>
+          </Card>
+        ) : null}
+
+        {isAdmin ? (
+          <Card style={styles.sectionCard}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionIcon}>
+                <Palette size={18} color={Theme.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sectionTitle}>Brand</Text>
+                <Text style={styles.sectionSubtitle}>
+                  Display name and accent color used across the app.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.divider} />
+
+            <Text style={styles.inputLabel}>Display name</Text>
+            <Input
+              value={brandNameDraft}
+              onChangeText={setBrandNameDraft}
+              placeholder="e.g. Acme Retail"
+              autoCapitalize="words"
+            />
+
+            <Text style={[styles.inputLabel, { marginTop: 12 }]}>Accent color</Text>
+            <View style={styles.swatchRow}>
+              {BRAND_ACCENT_KEYS.map((key) => (
+                <TouchableOpacity
+                  key={key}
+                  onPress={() => setBrandAccent(key)}
+                  style={styles.swatchItem}
+                  activeOpacity={0.7}
+                  accessibilityLabel={`Accent color ${BRAND_ACCENT_LABELS[key]}`}
+                  accessibilityState={{ selected: brandAccent === key }}
+                >
+                  <View
+                    style={[
+                      styles.swatch,
+                      { backgroundColor: BRAND_ACCENTS[key].primary },
+                      brandAccent === key && styles.swatchSelected,
+                    ]}
+                  >
+                    {brandAccent === key ? <Check size={16} color="#fff" /> : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.swatchLabel,
+                      brandAccent === key && styles.swatchLabelSelected,
+                    ]}
+                  >
+                    {BRAND_ACCENT_LABELS[key]}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Button
+              onPress={handleSaveBrand}
+              loading={savingBrand}
+              style={styles.actionButton}
+            >
+              Save brand
+            </Button>
           </Card>
         ) : null}
 
@@ -304,7 +408,7 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   content: { padding: 16, paddingBottom: 40 },
   sectionCard: { marginBottom: 16 },
@@ -357,4 +461,17 @@ const styles = StyleSheet.create({
   },
   accountLabel: { fontSize: 13, color: Theme.mutedForeground },
   accountValue: { fontSize: 13, fontWeight: '600', color: Theme.foreground, maxWidth: '60%', textAlign: 'right' },
+  inputLabel: { fontSize: 13, fontWeight: '600', color: Theme.gray700, marginBottom: 6 },
+  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 14 },
+  swatchItem: { alignItems: 'center', gap: 6, width: 46 },
+  swatch: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatchSelected: { borderWidth: 3, borderColor: Theme.foreground },
+  swatchLabel: { fontSize: 11, color: Theme.mutedForeground },
+  swatchLabelSelected: { color: Theme.foreground, fontWeight: '600' },
 });

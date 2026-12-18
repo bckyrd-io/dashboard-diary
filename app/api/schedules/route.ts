@@ -2,16 +2,25 @@ import { db } from '../../../drizzle/db';
 import { schedulesTable, eventsTable } from '../../../drizzle/db/schema';
 import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 export async function GET(req: Request) {
+    const tenant = await getTenant(req);
+    if (!tenant) return unauthorized();
+
     try {
         const { searchParams } = new URL(req.url);
         const raw = searchParams.get('raw') === 'true';
 
         if (raw) {
-            // Raw rows for the mobile offline mirror/backup.
-            const schedules = await db.select().from(schedulesTable);
-            return NextResponse.json({ success: true, schedules });
+            // Raw rows for the mobile offline mirror/backup. Schedules have no
+            // brand column of their own — they are scoped through their event.
+            const joined = await db
+                .select({ schedule: schedulesTable })
+                .from(schedulesTable)
+                .innerJoin(eventsTable, eq(eventsTable.id, schedulesTable.activityId))
+                .where(eq(eventsTable.brandId, tenant.brandId));
+            return NextResponse.json({ success: true, schedules: joined.map((row) => row.schedule) });
         }
 
         const schedules = await db
@@ -21,7 +30,8 @@ export async function GET(req: Request) {
                 activityDescription: eventsTable.description,
             })
             .from(schedulesTable)
-            .leftJoin(eventsTable, eq(eventsTable.id, schedulesTable.activityId));
+            .innerJoin(eventsTable, eq(eventsTable.id, schedulesTable.activityId))
+            .where(eq(eventsTable.brandId, tenant.brandId));
 
         const events = schedules.map((schedule) => ({
             id: schedule.scheduleId?.toString() ?? '',

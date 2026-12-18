@@ -2,21 +2,27 @@ import { db } from '../../../../../drizzle/db';
 import { notificationsTable } from '../../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
-import { getSessionUserId } from '../../../../../lib/auth';
+import { getTenant, unauthorized } from '../../../../../lib/tenant';
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId(req);
-  if (!userId) return NextResponse.json({ success: false, message: 'Authentication required' }, { status: 401 });
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
   const { id } = await params;
 
   try {
     const updatedNotification = await db
       .update(notificationsTable)
       .set({ isRead: true })
-      .where(and(eq(notificationsTable.id, Number(id)), eq(notificationsTable.userId, userId)))
+      .where(
+        and(
+          eq(notificationsTable.id, Number(id)),
+          eq(notificationsTable.userId, tenant.userId),
+          eq(notificationsTable.brandId, tenant.brandId)
+        )
+      )
       .returning();
 
     if (!updatedNotification || updatedNotification.length === 0) {

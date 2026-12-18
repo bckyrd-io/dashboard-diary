@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { AlertCircle, Info, ChevronLeft } from 'lucide-react-native';
 import { Theme } from '../../constants/Theme';
+import { useBrand } from '../../context/BrandContext';
 
 // ── Card ────────────────────────────────────────────────────────────────────
 export function Card({
@@ -11,6 +12,8 @@ export function Card({
   children: React.ReactNode;
   style?: any;
 }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <View style={[styles.card, style]}>
       {children}
@@ -36,6 +39,8 @@ export function Button({
   disabled?: boolean;
   style?: any;
 }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   const variantStyles: Record<ButtonVariant, any> = {
     default: { backgroundColor: Theme.primary },
     outline: { backgroundColor: Theme.background, borderWidth: 1, borderColor: Theme.border },
@@ -82,6 +87,8 @@ export function Input({
   style,
   ...props
 }: any) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <TextInput
       placeholderTextColor={Theme.mutedForeground}
@@ -101,6 +108,8 @@ export function Badge({
   label: string;
   variant?: BadgeVariant;
 }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   const variants: Record<BadgeVariant, { bg: string; text: string }> = {
     default: { bg: Theme.primary, text: '#ffffff' },
     outline: { bg: Theme.background, text: Theme.gray700 },
@@ -141,6 +150,8 @@ export function ScreenHeader({
   action?: React.ReactNode;
   back?: () => void;
 }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <View style={styles.screenHeader}>
       {back ? (
@@ -164,6 +175,8 @@ export function EmptyState({
   icon?: typeof Info;
   message: string;
 }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <View style={styles.emptyState}>
       <Icon size={28} color={Theme.mutedForeground} />
@@ -174,6 +187,8 @@ export function EmptyState({
 
 // ── Error State ──────────────────────────────────────────────────────────────
 export function ErrorState({ message }: { message: string }) {
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
   return (
     <View style={styles.errorState}>
       <AlertCircle size={18} color={Theme.destructive} />
@@ -183,7 +198,7 @@ export function ErrorState({ message }: { message: string }) {
 }
 
 // ── Styles ───────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   card: {
     backgroundColor: Theme.background,
     borderRadius: 12,

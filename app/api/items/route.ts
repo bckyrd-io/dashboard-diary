@@ -2,6 +2,7 @@ import { db } from '../../../drizzle/db';
 import { itemsTable, branchesTable } from '../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { eq, and, SQL, sql } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 // Stock is never negative — reject bad quantities before they reach the DB.
 function validQuantity(value: unknown): boolean {
@@ -11,16 +12,20 @@ function validQuantity(value: unknown): boolean {
 }
 
 // Items created without an explicit branch (mobile Add Item, offline replays)
-// belong to the default branch — the first one that was registered.
-async function defaultBranchId(): Promise<number | null> {
+// belong to the brand's default branch — its earliest registered branch.
+async function defaultBranchId(brandId: number): Promise<number | null> {
   const rows = await db
     .select({ id: sql<number>`coalesce(min(${branchesTable.id}), 0)` })
-    .from(branchesTable);
+    .from(branchesTable)
+    .where(eq(branchesTable.brandId, brandId));
   const id = Number(rows[0]?.id ?? 0);
   return id > 0 ? id : null;
 }
 
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const { searchParams } = new URL(req.url);
     const category = searchParams.get('category');
@@ -28,7 +33,7 @@ export async function GET(req: Request) {
     const branchId = searchParams.get('branch_id');
     const search = searchParams.get('search');
 
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [eq(itemsTable.brandId, tenant.brandId)];
 
     if (category) {
       conditions.push(eq(itemsTable.category, category));
@@ -91,6 +96,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const body = await req.json();
   const { name, category, subCategory, barcode, sku, price, costPrice, quantity, unit, reorderThreshold, imageUrl, branchId, clientOpId } = body;
 
@@ -108,7 +116,7 @@ export async function POST(req: Request) {
       const existing = await db
         .select()
         .from(itemsTable)
-        .where(eq(itemsTable.clientOpId, String(clientOpId)))
+        .where(and(eq(itemsTable.clientOpId, String(clientOpId)), eq(itemsTable.brandId, tenant.brandId)))
         .limit(1);
 
       if (existing.length > 0) {
@@ -116,9 +124,26 @@ export async function POST(req: Request) {
       }
     }
 
+    // A client-supplied branch must belong to this brand.
+    let resolvedBranchId: number | null = null;
+    if (branchId) {
+      const branch = await db
+        .select({ id: branchesTable.id })
+        .from(branchesTable)
+        .where(and(eq(branchesTable.id, Number(branchId)), eq(branchesTable.brandId, tenant.brandId)))
+        .limit(1);
+      if (!branch.length) {
+        return NextResponse.json({ success: false, message: 'Branch not found' }, { status: 400 });
+      }
+      resolvedBranchId = branch[0].id;
+    } else {
+      resolvedBranchId = await defaultBranchId(tenant.brandId);
+    }
+
     const newItem = await db
       .insert(itemsTable)
       .values({
+        brandId: tenant.brandId,
         name,
         category: category || 'physical-product',
         subCategory,
@@ -130,7 +155,7 @@ export async function POST(req: Request) {
         unit,
         reorderThreshold: reorderThreshold ? Number(reorderThreshold) : undefined,
         imageUrl,
-        branchId: branchId ? Number(branchId) : await defaultBranchId(),
+        branchId: resolvedBranchId,
         clientOpId: clientOpId ? String(clientOpId) : undefined,
       })
       .returning();
@@ -143,6 +168,9 @@ export async function POST(req: Request) {
 }
 
 export async function PUT(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const body = await req.json();
   const { id, name, category, subCategory, barcode, sku, price, costPrice, quantity, unit, reorderThreshold, imageUrl, branchId } = body;
 
@@ -152,6 +180,18 @@ export async function PUT(req: Request) {
         { success: false, message: 'Quantity and reorder threshold must be whole numbers of 0 or more' },
         { status: 400 }
       );
+    }
+
+    // A client-supplied branch must belong to this brand.
+    if (branchId) {
+      const branch = await db
+        .select({ id: branchesTable.id })
+        .from(branchesTable)
+        .where(and(eq(branchesTable.id, Number(branchId)), eq(branchesTable.brandId, tenant.brandId)))
+        .limit(1);
+      if (!branch.length) {
+        return NextResponse.json({ success: false, message: 'Branch not found' }, { status: 400 });
+      }
     }
 
     const updatedItem = await db
@@ -170,7 +210,7 @@ export async function PUT(req: Request) {
         imageUrl,
         branchId: branchId ? Number(branchId) : undefined,
       })
-      .where(eq(itemsTable.id, Number(id)))
+      .where(and(eq(itemsTable.id, Number(id)), eq(itemsTable.brandId, tenant.brandId)))
       .returning();
 
     if (!updatedItem || updatedItem.length === 0) {
@@ -185,12 +225,15 @@ export async function PUT(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   const { id } = await req.json();
 
   try {
     const deletedCount = await db
       .delete(itemsTable)
-      .where(eq(itemsTable.id, Number(id)))
+      .where(and(eq(itemsTable.id, Number(id)), eq(itemsTable.brandId, tenant.brandId)))
       .returning();
 
     if (!deletedCount || deletedCount.length === 0) {

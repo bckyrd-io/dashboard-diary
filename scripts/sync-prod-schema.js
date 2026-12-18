@@ -15,6 +15,51 @@ const EXPECTED_TABLES = [
   'performance',
   'notifications',
   'payments',
+  'brands',
+];
+
+// Every table that carries its own brand_id (white-label tenancy). event_items
+// and schedules are omitted on purpose: they hang off an event and are scoped
+// through it.
+const BRAND_TABLES = [
+  'branches',
+  'users',
+  'categories',
+  'items',
+  'events',
+  'performance',
+  'payments',
+  'notifications',
+];
+
+const BRAND_DDL = [
+  // The tenant table itself.
+  `CREATE TABLE IF NOT EXISTS brands (
+     id serial PRIMARY KEY,
+     code varchar(50) NOT NULL UNIQUE,
+     name varchar(255) NOT NULL,
+     accent varchar(30) NOT NULL DEFAULT 'green',
+     created_at timestamp NOT NULL DEFAULT now(),
+     updated_at timestamp NOT NULL DEFAULT now()
+   )`,
+  // Added nullable first so a populated database can migrate, then backfilled
+  // to the default tenant and tightened to NOT NULL further down.
+  ...BRAND_TABLES.map(
+    (table) => `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS brand_id integer REFERENCES brands(id)`
+  ),
+  // Pre-existing rows all belong to the one tenant that existed before
+  // multi-tenancy; new brands start empty.
+  `INSERT INTO brands (code, name) VALUES ('DEFAULT', 'Demo Store') ON CONFLICT (code) DO NOTHING`,
+  ...BRAND_TABLES.map(
+    (table) =>
+      `UPDATE ${table} SET brand_id = (SELECT id FROM brands WHERE code = 'DEFAULT') WHERE brand_id IS NULL`
+  ),
+  ...BRAND_TABLES.map((table) => `ALTER TABLE ${table} ALTER COLUMN brand_id SET NOT NULL`),
+  // Categories are unique PER BRAND now. This is the one statement that removes
+  // an existing object: the old global unique on categories.name would stop the
+  // second brand from ever creating a common category like "Beverages".
+  `ALTER TABLE categories DROP CONSTRAINT IF EXISTS categories_name_unique`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS categories_brand_name_unique ON categories (brand_id, name)`,
 ];
 
 const ADDITIVE_DDL = [
@@ -90,6 +135,8 @@ const ADDITIVE_DDL = [
   `UPDATE users SET role = 'Cashier' WHERE lower(btrim(role)) = 'staff'`,
   // Guard against a stray legacy default sneaking back in for new rows.
   `ALTER TABLE users ALTER COLUMN role SET DEFAULT 'Cashier'`,
+  // White-label multi-tenancy (see BRAND_DDL above)
+  ...BRAND_DDL,
 ];
 
 async function main() {

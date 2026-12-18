@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../services/api';
 import { registerLowStockBackgroundTask, unregisterLowStockBackgroundTask } from '../services/lowStockBackgroundTask';
+import { useBrand } from './BrandContext';
 
 interface User {
   id: number;
@@ -25,16 +26,22 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const { refreshFromServer, resetBrand } = useBrand();
 
   useEffect(() => {
     // A cached user without the server-issued token is not an authenticated session.
     Promise.all([AsyncStorage.getItem('user'), AsyncStorage.getItem('authToken')])
       .then(([stored, token]) => {
-        if (stored && token) setUser(JSON.parse(stored));
-        else return Promise.all([AsyncStorage.removeItem('user'), AsyncStorage.removeItem('authToken')]);
+        if (stored && token) {
+          setUser(JSON.parse(stored));
+          // Pull this tenant's brand name/color so the first paint is branded.
+          refreshFromServer();
+        } else {
+          return Promise.all([AsyncStorage.removeItem('user'), AsyncStorage.removeItem('authToken')]);
+        }
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [refreshFromServer]);
 
   useEffect(() => {
     if (loading) return;
@@ -54,11 +61,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await AsyncStorage.setItem('authToken', result.token);
     await AsyncStorage.setItem('user', JSON.stringify(result.user));
     setUser(result.user);
+    await refreshFromServer();
   };
 
   const logout = async () => {
     await AsyncStorage.multiRemove(['user', 'authToken']);
     setUser(null);
+    await resetBrand();
   };
 
   const updateUser = async (updated: Partial<User>) => {

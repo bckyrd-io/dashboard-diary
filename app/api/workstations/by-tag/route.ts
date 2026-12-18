@@ -1,10 +1,14 @@
 import { db } from '../../../../drizzle/db';
 import { branchesTable } from '../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../../lib/tenant';
 
 // Tag lookup against branches (workstations were folded into branches).
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const { searchParams } = new URL(req.url);
     const tag = searchParams.get('tag');
@@ -22,7 +26,7 @@ export async function GET(req: Request) {
         updatedAt: branchesTable.updatedAt,
       })
       .from(branchesTable)
-      .where(eq(branchesTable.tagId, tag))
+      .where(and(eq(branchesTable.tagId, tag), eq(branchesTable.brandId, tenant.brandId)))
       .limit(1);
 
     if (rows.length === 0) {

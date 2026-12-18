@@ -1,29 +1,30 @@
-# Dashboard Diary (Next-Type)
+# Mobile Retail System
 
-Dashboard Diary is a farm management web application built with **Next.js**, **PostgreSQL**, and **Drizzle ORM**. It features a responsive Next.js frontend with an API backend for tracking revenues, expenses, activities, resources, schedules, and staff performance.
+A white-label retail operations platform built with **Next.js** (API), **PostgreSQL** + **Drizzle ORM**, and an **Expo / React Native** mobile app (`dashboard-mobile/`). It covers sales, stock control, multi-branch transfers, scheduling, staff accountability (NFC check-ins), reporting, and offline-first POS use.
+
+Each purchasing client is a **brand** (tenant): it gets its own admin login, its own staff accounts, and its own data. Clients set their display name and one of six accent colors in Settings, and the whole app repaints with them.
 
 ---
 
 ## Project Overview
 
-- **Frontend / Backend:**
-  - Developed using **Next.js** (App Router).
-  - Handles API requests and serves the responsive web interface.
-- **Database:**
-  - **PostgreSQL** integrated using **Drizzle ORM** with connection pooling.
-- **Package Manager:**
-  - **pnpm** (or npm/yarn).
+- **API:** Next.js App Router routes under `app/api/**`, every data route authenticated by an HMAC session token and scoped to the caller's brand.
+- **Mobile:** Expo + React Native with an offline SQLite mirror and queued write-back.
+- **Database:** PostgreSQL via Drizzle ORM (`drizzle/db/schema.ts`).
+- **Package manager:** pnpm (`packageManager: pnpm@11.25.0`).
 
 ---
 
 ## Features
 
-- **Farm Analytics Dashboard**: Metrics overview for total revenue, expenses, and net profit with interactive Recharts bar charts.
-- **Activity Tracking**: Manage and record farm revenues, expenses, and neutral operational activities.
-- **Resource Management**: Track machinery, fertilizers, seeds, irrigation equipment, and labor allocations.
-- **Schedules & Calendar**: Calendar views with FullCalendar for scheduled farm tasks and upcoming notifications.
-- **Staff & Branch Management**: Manage branches, assign staff members, and track performance statuses (Assigned, In Progress, Completed).
-- **Reports & PDF Export**: Detailed data tables with TanStack Table and one-click PDF generation via jsPDF & autoTable.
+- **Dashboard & reporting**: revenue/expense analytics, search-reactive reports, PDF export.
+- **Point of sale**: barcode scanning, cart checkout, payment integration, sale attribution.
+- **Inventory**: items with categories, SKUs, barcodes, images, per-branch stock, low-stock notifications.
+- **Multi-branch transfers**: move stock between branches with a full audit trail.
+- **Scheduling & reminders**: activity calendar plus push notifications.
+- **Staff accountability**: NFC tag check-ins and per-employee activity timelines.
+- **Offline sync**: SQLite mirror, queued mutations with idempotent replay, sync status controls.
+- **White-label multi-tenancy**: brand-scoped data everywhere, client-settable brand name and accent color.
 
 ---
 
@@ -31,72 +32,81 @@ Dashboard Diary is a farm management web application built with **Next.js**, **P
 
 ### Prerequisites
 
-Make sure you have the following installed:
-- **Node.js** (>= 18.x)
-- **pnpm** (or npm)
-- **PostgreSQL** (e.g., PostgreSQL 16 + pgAdmin 4 or cloud PostgreSQL like Supabase/Neon)
+- **Node.js** 24.x
+- **pnpm**
+- **PostgreSQL** (local or hosted: Supabase/Neon)
 
-### 1. Configure Environment Variables
+### 1. Configure environment variables
 
-Create a `.env` or `.env.local` file in the root directory (see `.env.example`):
+Create `.env` or `.env.local` in the repository root:
 
 ```env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/dashboard_diary"
+AUTH_SECRET="change-me-to-a-long-random-string"
 ```
-*(Replace `postgres:postgres` with your PostgreSQL username and password if different).*
 
-### 2. Install Dependencies
+*(`AUTH_SECRET` signs login sessions; it falls back to `JWT_SECRET`, then `DATABASE_URL`.)*
+
+### 2. Install dependencies
 
 ```bash
 pnpm install
 ```
 
-### 3. Setup Database & Push Schema
-
-To create the tables in your PostgreSQL database:
+### 3. Apply schema additions
 
 ```bash
-pnpm db:push
+node scripts/sync-prod-schema.js
 ```
 
-### 4. Seed Sample Test Data
+Runs idempotent, additive DDL against `DATABASE_URL` (including the `brands` table, `brand_id` columns, and the default-tenant backfill). It also runs automatically during the production build.
 
-To populate your database with rich sample data (branches, users, activities, resources, schedules, and performance records):
+### 4. Seed sample data
 
 ```bash
 pnpm db:seed
 ```
 
-### 5. Run the Application
+Wipes and recreates the demo tenant: one brand, two branches, three accounts, six generic-retail products.
+
+### 5. Run
 
 ```bash
 pnpm dev
 ```
 
-The app will be available at [http://localhost:3000](http://localhost:3000).
+The API is available at [http://localhost:3000](http://localhost:3000).
 
 ---
 
 ## Default Seeded Credentials
 
-When seeded with `pnpm db:seed`, the following accounts are ready to use:
-
-| Role | Username | Password | Email |
+| Role | Username | Password | Brand |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin` | `admin123` | `admin@farmdiary.com` |
-| **Cashier** | `chimwemwe_banda` | `staff123` | `chimwemwe@farmdiary.com` |
-| **Cashier** | `kondwani_phiri` | `staff123` | `kondwani@farmdiary.com` |
-| **Cashier** | `talandira_tembo` | `staff123` | `talandira@farmdiary.com` |
+| **Admin** (brand owner) | `admin` | `admin123` | Demo Store |
+| **Cashier** | `tim` | `admin123` | Demo Store |
+| **Cashier** | `max` | `admin123` | Demo Store |
+
+---
+
+## Provisioning a new client brand
+
+New tenants are created by the vendor on the server (there is no public signup):
+
+```bash
+BRAND_ADMIN_PASSWORD='<strong password>' node scripts/provision-brand.js \
+  --code ACME --name "Acme Retail" --admin admin001 --accent blue
+```
+
+This creates the brand, its first branch, and the brand's admin login in one transaction. The client's staff are then added from the app (Users screen) and land in that brand only.
 
 ---
 
 ## Database Helper Scripts
 
-- `pnpm db:push` - Synchronize and push Drizzle schema directly to PostgreSQL.
-- `pnpm db:generate` - Generate new SQL migration files in `drizzle/migrations/`.
-- `pnpm db:migrate` - Apply SQL migrations.
-- `pnpm db:seed` - Seed the database with realistic sample test data.
-- `pnpm db:studio` - Open Drizzle Studio visual database inspector in your browser.
+- `node scripts/sync-prod-schema.js` - Apply idempotent, additive schema DDL (needs `DATABASE_URL`).
+- `pnpm db:seed` - Wipe and reseed the demo tenant.
+- `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:studio` - drizzle-kit tooling (needs `drizzle.config.ts`).
 
 ---
 
@@ -104,16 +114,15 @@ When seeded with `pnpm db:seed`, the following accounts are ready to use:
 
 ```text
 /
-├── app/                  # Next.js App Router (Pages & API)
-│   ├── api/              # API Endpoints (dashboard, activities, branches, users, etc.)
-│   └── farm/             # Farm management pages (dashboard, report, activity, etc.)
-├── components/           # Reusable UI & Shadcn components
-├── drizzle/              # Database schema, connections, migrations, and seed script
+├── app/api/              # Next.js API routes (auth, brand, items, checkout, backup, …)
+├── drizzle/
 │   ├── db/
-│   │   ├── index.ts      # PostgreSQL connection pool & Drizzle instance
-│   │   └── schema.ts     # PostgreSQL schema definitions & relations
-│   └── seed.ts           # Test data generator
-└── public/               # Static assets
+│   │   ├── index.ts      # PostgreSQL pool & Drizzle instance
+│   │   └── schema.ts     # Schema definitions & relations (brands + tenant tables)
+│   └── seed.ts           # Demo tenant seed
+├── lib/                  # Session auth, tenant resolution, brand color presets
+├── scripts/              # Production schema sync, brand provisioning
+└── dashboard-mobile/     # Expo + React Native app
 ```
 
 ---

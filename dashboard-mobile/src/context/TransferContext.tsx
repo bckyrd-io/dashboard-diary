@@ -26,7 +26,7 @@ interface TransferContextType {
 
 const TransferContext = createContext<TransferContextType | null>(null);
 
-const TRANSFER_STORAGE_KEY = '@sneaker_lounge_transfer';
+const TRANSFER_STORAGE_KEY = '@retail_transfer';
 
 export function TransferProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<TransferItem[]>([]);

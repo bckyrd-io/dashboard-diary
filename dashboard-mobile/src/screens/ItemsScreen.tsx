@@ -17,6 +17,7 @@ import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { checkLowStockAndNotify, notifyLowStockForItem } from '../services/lowStockBackgroundTask';
 
 interface Item {
@@ -137,6 +138,9 @@ export default function ItemsScreen() {
       fetchCategories();
     }, [selectedCategory, searchQuery])
   );
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -297,7 +301,7 @@ export default function ItemsScreen() {
           <Search size={18} color={Theme.gray400} style={styles.searchIcon} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search shoes by name..."
+            placeholder="Search items by name..."
             placeholderTextColor={Theme.gray400}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -362,7 +366,7 @@ export default function ItemsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.background },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   actionBar: {

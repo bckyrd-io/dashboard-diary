@@ -1,11 +1,15 @@
 import { db } from '../../../drizzle/db';
 import { usersTable, performanceTable } from '../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
+import { desc, and, eq } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../lib/tenant';
 
 // Employees are real user accounts. workstationId reflects the branch of the
 // user's most recent check-in (performance rows with type='checkin').
-export async function GET() {
+export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const users = await db
       .select({
@@ -15,6 +19,7 @@ export async function GET() {
         role: usersTable.role,
       })
       .from(usersTable)
+      .where(eq(usersTable.brandId, tenant.brandId))
       .orderBy(usersTable.id);
 
     const latestCheckIns = await db
@@ -24,7 +29,7 @@ export async function GET() {
         timestamp: performanceTable.timestamp,
       })
       .from(performanceTable)
-      .where(eq(performanceTable.type, 'checkin'))
+      .where(and(eq(performanceTable.type, 'checkin'), eq(performanceTable.brandId, tenant.brandId)))
       .orderBy(desc(performanceTable.timestamp));
 
     const latestByStaff = new Map<number, { workstationId: number | null; timestamp: Date }>();

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '../../../../drizzle/db';
 import { branchesTable, usersTable } from '../../../../drizzle/db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
-import { getSessionUserId } from '../../../../lib/auth';
+import { getTenant, unauthorized, isBrandAdmin } from '../../../../lib/tenant';
 
 // Only two roles exist: admin and Cashier (both are staff members).
 const ALLOWED_ROLES = ['admin', 'Cashier'];
@@ -28,29 +28,25 @@ export async function PUT(req: NextRequest, { params }: Params) {
     return NextResponse.json({ success: false, message: 'Invalid user id' }, { status: 400 });
   }
 
-  const requesterId = getSessionUserId(req);
-  if (!requesterId) return NextResponse.json({ success: false, message: 'Authentication required' }, { status: 401 });
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
 
   try {
-    const requester = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
-    if (!requester.length) {
-      return NextResponse.json({ success: false, message: 'Requester not found' }, { status: 401 });
-    }
-
-    const isAdmin = requester[0].role.trim().toLowerCase() === 'admin';
+    const isAdmin = isBrandAdmin(tenant);
 
     // Non-admins may only touch their own credentials.
-    if (!isAdmin && requesterId !== targetId) {
+    if (!isAdmin && tenant.userId !== targetId) {
       return NextResponse.json(
         { success: false, message: 'You can only edit your own account' },
         { status: 403 }
       );
     }
 
+    // Cross-tenant id probing: users of other brands look like they don't exist.
     const target = await db
       .select({ id: usersTable.id })
       .from(usersTable)
-      .where(eq(usersTable.id, targetId))
+      .where(and(eq(usersTable.id, targetId), eq(usersTable.brandId, tenant.brandId)))
       .limit(1);
 
     if (target.length === 0) {
@@ -106,7 +102,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
         if (!Number.isInteger(parsedBranchId) || parsedBranchId <= 0) {
           return NextResponse.json({ success: false, message: 'Invalid branch id' }, { status: 400 });
         }
-        const branch = await db.select({ id: branchesTable.id }).from(branchesTable).where(eq(branchesTable.id, parsedBranchId)).limit(1);
+        const branch = await db
+          .select({ id: branchesTable.id })
+          .from(branchesTable)
+          .where(and(eq(branchesTable.id, parsedBranchId), eq(branchesTable.brandId, tenant.brandId)))
+          .limit(1);
         if (!branch.length) return NextResponse.json({ success: false, message: 'Branch not found' }, { status: 400 });
         updates.branchId = parsedBranchId;
       }
@@ -118,8 +118,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     const [updated] = await db
       .update(usersTable)
-      .set(updates)
-      .where(eq(usersTable.id, targetId))
+      .set(updates) // brandId is never part of `updates` — a user can't change tenant
+      .where(and(eq(usersTable.id, targetId), eq(usersTable.brandId, tenant.brandId)))
       .returning({
         id: usersTable.id,
         username: usersTable.username,

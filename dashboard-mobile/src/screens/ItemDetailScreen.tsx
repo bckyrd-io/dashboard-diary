@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { Package, Edit, Trash2, Barcode, DollarSign, Hash, Tag, RotateCcw } from
 import { api } from '../services/api';
 import { Theme } from '../constants/Theme';
 import { ScreenHeader } from '../components/ui';
+import { useBrand } from '../context/BrandContext';
 
 interface Item {
   id: number;
@@ -49,6 +50,9 @@ export default function ItemDetailScreen() {
   useEffect(() => {
     fetchItem();
   }, [itemId]);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const fetchItem = async () => {
     try {
@@ -202,7 +206,7 @@ export default function ItemDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.background },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   errorContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },

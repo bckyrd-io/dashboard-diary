@@ -2,15 +2,22 @@ import { db } from '../../../../drizzle/db';
 import { performanceTable } from '../../../../drizzle/db/schema';
 import { NextResponse } from 'next/server';
 import { and, desc, eq } from 'drizzle-orm';
+import { getTenant, unauthorized } from '../../../../lib/tenant';
 
 // Check-ins are performance rows with type='checkin'; the response shape
 // matches the old staff_checkins table so mobile needs no changes.
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
     const { searchParams } = new URL(req.url);
     const staffId = searchParams.get('staffId');
 
-    const conditions = [eq(performanceTable.type, 'checkin')];
+    const conditions = [
+      eq(performanceTable.type, 'checkin'),
+      eq(performanceTable.brandId, tenant.brandId),
+    ];
     if (staffId) {
       conditions.push(eq(performanceTable.userId, Number(staffId)));
     }

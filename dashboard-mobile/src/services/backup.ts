@@ -95,7 +95,7 @@ export async function exportServerBackup(userId: number): Promise<void> {
     throw new Error('Sharing is not available on this device');
   }
 
-  const fileName = `sneaker-lounge-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const fileName = `retail-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File(Paths.cache, fileName);
   if (file.exists) file.delete();
   file.create();

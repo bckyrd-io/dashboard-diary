@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,7 @@ import { api } from '../services/api';
 import { Card, ScreenHeader, StatusBadge } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 import { checkLowStockAndNotify } from '../services/lowStockBackgroundTask';
 
 interface ActivityListItem {
@@ -78,6 +79,9 @@ export default function DashboardScreen() {
       )
     );
   }, [search, activitiesList]);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const onRefresh = () => { setRefreshing(true); fetchData(); };
 
@@ -391,7 +395,7 @@ export default function DashboardScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.muted },
   flex: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Theme.muted },

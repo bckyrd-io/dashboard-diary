@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -7,6 +7,7 @@ import { api } from '../services/api';
 import { Button, Card, Input, ScreenHeader } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { useAuth } from '../context/AuthContext';
+import { useBrand } from '../context/BrandContext';
 
 interface Branch {
   id: number;
@@ -61,6 +62,9 @@ export default function EditUserScreen() {
       .then((result) => setBranches(result.branches ?? []))
       .catch(() => {});
   }, [isAdmin]);
+
+  const { version } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
 
   const submit = async () => {
     if (!target) return;
@@ -227,7 +231,7 @@ export default function EditUserScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Theme.gray50,

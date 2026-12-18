@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { HelpCircle, Settings2, ShoppingBag } from 'lucide-react-native';
 import { Theme } from '../constants/Theme';
 import { Button } from '../components/ui';
+import { useBrand } from '../context/BrandContext';
 import { getEffectiveServerUrl, testServerUrl } from '../config/serverUrl';
 
 const SCREENSHOTS: Record<string, ImageSourcePropType> = {
@@ -63,6 +64,9 @@ export default function LandingScreen() {
     }, [])
   );
 
+  const { version, brandName } = useBrand();
+  const styles = useMemo(makeStyles, [version]);
+
   const handleGetStarted = () => {
     navigation.navigate('Login' as never);
   };
@@ -104,10 +108,10 @@ export default function LandingScreen() {
           {/* Hero Section */}
           <View style={styles.heroSection}>
             <View style={styles.logoContainer}>
-              <Text style={styles.logoLabel}>Mobile Retail System </Text>
+              <Text style={styles.logoLabel}>{brandName} </Text>
             </View>
             <Text style={styles.description}>
-              The Sneaker Lounge Mobile Retail System helps store admins manage users,
+              {brandName} helps store admins manage users,
               process sales, track inventory, and analyze performance, while staff
               can process checkouts, view schedules notification, and manage stock.
             </Text>
@@ -138,7 +142,7 @@ export default function LandingScreen() {
                 including users, inventory, finances, and reporting.
               </Text>
               {renderFeatureCard('User Management', 'Create, edit, and deactivate user accounts. Assign roles and permissions to staff members.', SCREENSHOTS.users, '👷')}
-              {renderFeatureCard('Inventory Management', 'Manage shoe catalog with categories, pricing, stock levels, and barcode tracking.', SCREENSHOTS.inventory, '👟')}
+              {renderFeatureCard('Inventory Management', 'Manage your product catalog with categories, pricing, stock levels, and barcode tracking.', SCREENSHOTS.inventory, '📦')}
               {renderFeatureCard('Financial Analytics', 'Record revenue and expenses. Generate profit reports and financial analyses with visual charts.', SCREENSHOTS.analytics, '📈')}
               {renderFeatureCard('Schedule Management', 'Create and assign work schedules to staff members. Set recurring activities and manage calendar events.', SCREENSHOTS.schedule, '📅')}
               {renderFeatureCard('Staff Performance', 'Monitor productivity metrics and generate performance reports for individual staff members.', SCREENSHOTS.performance, '📊')}
@@ -190,7 +194,7 @@ export default function LandingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.background },
   scrollContent: { padding: 20, alignItems: 'center' },
   pageShell: { alignSelf: 'center' },

@@ -10,44 +10,33 @@ import {
   usersTable,
 } from '../../../drizzle/db/schema';
 import { sql, eq, and } from 'drizzle-orm';
+import { getTenant, unauthorized, isBrandAdmin } from '../../../lib/tenant';
 
 // Determines whether the requesting user may see ALL dashboard data.
 // Admins see everything; staff/cashier users only see the activities they are
 // assigned to (rows in the performance table linking that user to an event).
-// The role is looked up server-side from the DB so the client cannot fake it.
+// Both the role and the user id come from the session token, so a client
+// cannot spoof them with a query parameter.
 export async function GET(req: Request) {
+  const tenant = await getTenant(req);
+  if (!tenant) return unauthorized();
+
   try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
-
+    // Everything below is additionally constrained to the caller's brand.
+    const brandCondition = eq(eventsTable.brandId, tenant.brandId);
     let eventsCondition = sql`TRUE`;
-    let isAdmin = true;
+    const isAdmin = isBrandAdmin(tenant);
 
-    if (userId) {
-      const user = await db
-        .select({ role: usersTable.role })
-        .from(usersTable)
-        .where(eq(usersTable.id, Number(userId)))
-        .limit(1);
-
-      if (user.length > 0) {
-        isAdmin = user[0].role.trim().toLowerCase() === 'admin';
-      } else {
-        // Unknown user id: treat as fully restricted rather than leaking data
-        isAdmin = false;
-      }
-
-      if (!isAdmin) {
-        // Only events that have an assignment performance row for this user
-        // ("data about them") — check-in rows carry no event.
-        eventsCondition = sql`${eventsTable.id} IN (
-          SELECT ${performanceTable.activityId}
-          FROM ${performanceTable}
-          WHERE ${performanceTable.userId} = ${Number(userId)}
-            AND ${performanceTable.type} = 'assignment'
-            AND ${performanceTable.activityId} IS NOT NULL
-        )`;
-      }
+    if (!isAdmin) {
+      // Only events that have an assignment performance row for this user
+      // ("data about them") — check-in rows carry no event.
+      eventsCondition = sql`${eventsTable.id} IN (
+        SELECT ${performanceTable.activityId}
+        FROM ${performanceTable}
+        WHERE ${performanceTable.userId} = ${tenant.userId}
+          AND ${performanceTable.type} = 'assignment'
+          AND ${performanceTable.activityId} IS NOT NULL
+      )`;
     }
     // Fetch aggregated activity data grouped by financial_type (Revenue/Expense/Neutral)
     const activitiesByType = await db
@@ -57,7 +46,7 @@ export async function GET(req: Request) {
         activities: sql<string>`COALESCE(STRING_AGG(${eventsTable.description}, ', '), '')`,
       })
       .from(eventsTable)
-      .where(and(eventsCondition, sql`LOWER(${eventsTable.financialType}) != 'neutral'`))
+      .where(and(brandCondition, eventsCondition, sql`LOWER(${eventsTable.financialType}) != 'neutral'`))
       .groupBy(eventsTable.financialType);
 
     // Fetch detailed activity list
@@ -96,7 +85,7 @@ export async function GET(req: Request) {
       .leftJoin(usersTable, sql`${usersTable.id} = ${performanceTable.userId}`)
       .leftJoin(branchesTable, sql`${branchesTable.id} = ${usersTable.branchId}`)
       .leftJoin(schedulesTable, sql`${schedulesTable.activityId} = ${eventsTable.id}`)
-      .where(eventsCondition)
+      .where(and(brandCondition, eventsCondition))
       .groupBy(
         eventsTable.id,
         eventsTable.financialType,
@@ -110,7 +99,9 @@ export async function GET(req: Request) {
       .select({
         notificationMessage: schedulesTable.notificationMessage,
       })
-      .from(schedulesTable);
+      .from(schedulesTable)
+      .innerJoin(eventsTable, eq(eventsTable.id, schedulesTable.activityId))
+      .where(eq(eventsTable.brandId, tenant.brandId));
 
     return NextResponse.json({
       activitiesByType,

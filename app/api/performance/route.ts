@@ -2,20 +2,18 @@ import { db } from "../../../drizzle/db";
 import { performanceTable, eventsTable, usersTable, branchesTable } from "../../../drizzle/db/schema";
 import { eq, and, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getSessionUserId } from "../../../lib/auth";
+import { getTenant, unauthorized, isBrandAdmin } from "../../../lib/tenant";
 
 export async function GET(req: Request) {
     try {
-        const requesterId = getSessionUserId(req);
-        if (!requesterId) return NextResponse.json({ success: false, message: "Authentication required" }, { status: 401 });
-        const requester = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, requesterId)).limit(1);
-        if (!requester.length) return NextResponse.json({ success: false, message: "User not found" }, { status: 401 });
-        const isAdmin = requester[0].role.trim().toLowerCase() === "admin";
+        const tenant = await getTenant(req);
+        if (!tenant) return unauthorized();
+        const isAdmin = isBrandAdmin(tenant);
         const url = new URL(req.url);
         const requestedUserId = url.searchParams.get("userId");
         const targetUserId = requestedUserId
-            ? (isAdmin ? Number(requestedUserId) : requesterId)
-            : (isAdmin ? null : requesterId);
+            ? (isAdmin ? Number(requestedUserId) : tenant.userId)
+            : (isAdmin ? null : tenant.userId);
 
         if (targetUserId !== null) {
             const performances = await db
@@ -39,6 +37,7 @@ export async function GET(req: Request) {
                 .where(
                     and(
                         eq(usersTable.id, targetUserId),
+                        eq(usersTable.brandId, tenant.brandId),
                         ne(usersTable.role, "admin")
                     )
                 );
@@ -66,7 +65,10 @@ export async function GET(req: Request) {
                 ))
                 .leftJoin(branchesTable, eq(usersTable.branchId, branchesTable.id))
                 .leftJoin(eventsTable, eq(performanceTable.activityId, eventsTable.id))
-                .where(ne(usersTable.role, "admin"));
+                .where(and(
+                    eq(usersTable.brandId, tenant.brandId),
+                    ne(usersTable.role, "admin")
+                ));
 
             return NextResponse.json({ success: true, performance: performances }, {
                 status: 200,
@@ -82,7 +84,28 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
     try {
+        const tenant = await getTenant(req);
+        if (!tenant) return unauthorized();
+
         const body = await req.json();
+
+        // Both ends of an assignment must belong to this brand.
+        const assignee = await db
+            .select({ id: usersTable.id })
+            .from(usersTable)
+            .where(and(eq(usersTable.id, Number(body.userId)), eq(usersTable.brandId, tenant.brandId)))
+            .limit(1);
+        if (!assignee.length) {
+            return NextResponse.json({ success: false, message: "User not found" }, { status: 400 });
+        }
+        const activity = await db
+            .select({ id: eventsTable.id })
+            .from(eventsTable)
+            .where(and(eq(eventsTable.id, Number(body.activityId)), eq(eventsTable.brandId, tenant.brandId)))
+            .limit(1);
+        if (!activity.length) {
+            return NextResponse.json({ success: false, message: "Activity not found" }, { status: 400 });
+        }
 
         // Offline replay idempotency: the same assignment may be retried.
         const existing = await db
@@ -91,6 +114,7 @@ export async function POST(req: Request) {
             .where(
                 and(
                     eq(performanceTable.type, "assignment"),
+                    eq(performanceTable.brandId, tenant.brandId),
                     eq(performanceTable.userId, Number(body.userId)),
                     eq(performanceTable.activityId, Number(body.activityId))
                 )
@@ -105,6 +129,7 @@ export async function POST(req: Request) {
         }
 
         const newPerformance = await db.insert(performanceTable).values({
+            brandId: tenant.brandId,
             userId: Number(body.userId),
             type: "assignment",
             activityId: Number(body.activityId),

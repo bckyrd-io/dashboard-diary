@@ -1,5 +1,8 @@
-// Theme colors matching the Next.js web app
-// Primary: Blue #1D4ED8 - The Sneaker Lounge brand
+// Theme colors shared by every screen.
+// primary/primaryDark/primaryLight are the brand accent trio: they are
+// replaced at runtime by the client's chosen brand color (see BrandContext).
+// The object stays mutable on purpose — screens rebuild their stylesheets
+// (useMemo keyed on the BrandContext version) after an accent swap.
 export const Theme = {
   primary: '#00CC6A',
   primaryDark: '#16a34a',
@@ -32,3 +35,19 @@ export const Theme = {
   // Shadows intentionally disabled for cards across the app.
   shadowSm: {} as Record<string, string | number>,
 } as const;
+
+export type BrandAccentColors = {
+  primary: string;
+  primaryDark: string;
+  primaryLight: string;
+};
+
+// Swaps the accent trio in place. BrandContext bumps its `version` right after
+// calling this so every mounted screen rebuilds its stylesheet against the new
+// values (module-level StyleSheet.create would otherwise keep the old colors).
+export function applyBrandAccent(colors: BrandAccentColors): void {
+  const theme = Theme as unknown as Record<string, unknown>;
+  theme.primary = colors.primary;
+  theme.primaryDark = colors.primaryDark;
+  theme.primaryLight = colors.primaryLight;
+}
