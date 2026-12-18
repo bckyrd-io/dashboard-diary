@@ -3,7 +3,7 @@
 ## Overview
 The mobile app is the operational interface for a general retail business (warehouses, farms, shops and similar). It supports store staff in daily sales, stock control, scheduling, reminders, branch coordination, team accountability, and sales reporting.
 
-It is white-label: each purchasing client (a **brand**) sets its own display name and one of six accent colors in Settings, and every screen repaints with them. All data is scoped to the brand that created it.
+It is white-label: each purchasing client (a **brand**) sets its own display name, accent color and optional logo in Settings, and every screen repaints with them. All data is scoped to the brand that created it.
 
 The app is implemented as an Expo + React Native solution with shared backend APIs, an offline sync layer (SQLite mirror with queued write-back), and local persistence for cart/transfer/auth state.
 
@@ -272,14 +272,14 @@ Implementation notes:
 
 What it does:
 - Every purchasing client is a **brand** (the tenant). The brand's admin login owns the brand, staff accounts are registered to that brand only, and every row of data carries the brand that created it.
-- Admins set the brand identity in Settings → **Brand**: a display name plus one of six accent colors (green, blue, purple, orange, red, teal). The name appears in the drawer header and on the landing/login screens; the accent repaints every primary color in the app.
+- Admins set the brand identity in Settings → **Brand**: a display name, one of six accent colors (green, red, blue, khaki, slate, pink — chosen to be clearly distinguishable, no near-identical pairs), and an optional logo (photo picked in-app, downscaled to 512px and stored as a data URL). The name and logo appear on the landing, login and config screens plus the drawer header; the accent repaints every primary color in the app. The brand profile survives logout so the signed-out screens stay branded.
 - No public self-signup exists: a new client is created by the vendor with `scripts/provision-brand.js`, which creates the brand row, its first branch, and its admin login in one transaction.
 
 How it is implemented:
 - `drizzle/db/schema.ts`: `brands` table plus a NOT NULL `brand_id` on `branches`, `users`, `categories`, `items`, `events`, `performance`, `payments`, and `notifications`. `event_items` and `schedules` are scoped through their parent event. Categories are unique per brand (`categories_brand_name_unique`).
 - `lib/tenant.ts`: every API handler resolves `{ userId, brandId, role }` from the Bearer session token — never from a query param or body field — and 401s without a valid session. Reads filter on `brandId`, writes stamp `brandId`, and client-supplied parent ids (branch, event, item, user) are verified to belong to the caller's brand.
-- `app/api/brand/route.ts`: `GET` returns the caller's brand (name, accent, resolved colors); `PATCH` updates it and is admin-only.
-- `dashboard-mobile/src/context/BrandContext.tsx`: caches the profile in AsyncStorage, pulls it from the server on login/session restore, resets it on logout, and exposes a `version` that bumps on every accent change.
+- `app/api/brand/route.ts`: `GET` returns the caller's brand (name, accent, logo, resolved colors); `PATCH` updates it (name, accent, logo data URL) and is admin-only.
+- `dashboard-mobile/src/context/BrandContext.tsx`: caches the profile (name, accent, logo) in AsyncStorage, pulls it from the server on login/session restore, deliberately keeps it on logout so the signed-out screens stay branded, and exposes a `version` that bumps on every brand change.
 - `dashboard-mobile/src/constants/Theme.ts`: `applyBrandAccent()` swaps the `primary`/`primaryDark`/`primaryLight` trio in place; each screen rebuilds its stylesheet with `useMemo(makeStyles, [version])` so the new color reaches styles that were previously baked in at module load.
 - `scripts/sync-prod-schema.js` applies the additive DDL (brand table, `brand_id` columns, default-tenant backfill) during the production build; `scripts/provision-brand.js` creates new tenants.
 
@@ -310,6 +310,6 @@ The mobile app should be described as a retail operations app with the following
 9. Revenue analytics and reporting (user-scoped and search-reactive)
 10. Offline sync with queued write-back, sync status controls, and admin JSON server backup/restore
 11. Role-based authentication and access control
-12. White-label branding (client-settable name + accent color) with brand-scoped multi-tenant data
+12. White-label branding (client-settable name + accent color + logo) with brand-scoped multi-tenant data
 
 This is the current, accurate feature set for the app as implemented in the repo and should be used as the baseline for planning and future development.

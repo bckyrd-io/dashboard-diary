@@ -39,9 +39,18 @@ const BRAND_DDL = [
      code varchar(50) NOT NULL UNIQUE,
      name varchar(255) NOT NULL,
      accent varchar(30) NOT NULL DEFAULT 'green',
+     logo text,
      created_at timestamp NOT NULL DEFAULT now(),
      updated_at timestamp NOT NULL DEFAULT now()
    )`,
+  // Client logo (data URL) uploaded from Settings → Brand.
+  `ALTER TABLE brands ADD COLUMN IF NOT EXISTS logo text`,
+  // Palette refresh: near-identical pairs were dropped (orange/red, blue/purple)
+  // and khaki/slate/pink added. Remap brands still on a removed key so none of
+  // them silently falls back to the default green.
+  `UPDATE brands SET accent = 'red' WHERE accent = 'orange'`,
+  `UPDATE brands SET accent = 'blue' WHERE accent = 'purple'`,
+  `UPDATE brands SET accent = 'green' WHERE accent = 'teal'`,
   // Added nullable first so a populated database can migrate, then backfilled
   // to the default tenant and tightened to NOT NULL further down.
   ...BRAND_TABLES.map(

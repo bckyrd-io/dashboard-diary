@@ -26,7 +26,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const { refreshFromServer, resetBrand } = useBrand();
+  const { refreshFromServer } = useBrand();
 
   useEffect(() => {
     // A cached user without the server-issued token is not an authenticated session.
@@ -67,7 +67,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     await AsyncStorage.multiRemove(['user', 'authToken']);
     setUser(null);
-    await resetBrand();
+    // The brand profile is deliberately KEPT: Landing/Login/Config are only
+    // reachable while signed out and must stay branded with the client's
+    // name/color/logo. The next login's refreshFromServer() overwrites it
+    // with that user's tenant brand.
   };
 
   const updateUser = async (updated: Partial<User>) => {

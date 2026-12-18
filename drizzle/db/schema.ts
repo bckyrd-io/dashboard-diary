@@ -8,7 +8,8 @@ export const brandsTable = pgTable('brands', {
   id: serial('id').primaryKey(),
   code: varchar('code', { length: 50 }).notNull().unique(), // stable identifier, e.g. DEFAULT
   name: varchar('name', { length: 255 }).notNull(), // display name shown across the app
-  accent: varchar('accent', { length: 30 }).notNull().default('green'), // green | blue | purple | orange | red | teal
+  accent: varchar('accent', { length: 30 }).notNull().default('green'), // green | red | blue | khaki | slate | pink
+  logo: text('logo'), // client logo as a data URL (data:image/...;base64,...), null = none
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdateFn(() => new Date()),
 });

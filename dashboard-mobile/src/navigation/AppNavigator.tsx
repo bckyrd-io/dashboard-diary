@@ -1,5 +1,5 @@
 import React, { ComponentType, useMemo } from 'react';
-import { Text, View, TouchableOpacity, StyleSheet } from 'react-native';
+import { Text, View, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import {
   createDrawerNavigator,
   DrawerContentComponentProps,
@@ -62,14 +62,15 @@ type NavItem = {
 // Data-level scoping still applies: non-admin users only receive their own
 // scoped data from the dashboard API, but the menu entries themselves are shared.
 const menuItems: NavItem[] = [
-  { name: 'Users', label: 'Create Users', component: UsersScreen, Icon: Users },
+  { name: 'Dashboard', label: 'Reports', component: DashboardScreen, Icon: LayoutDashboard },
   { name: 'Items', label: 'Items', component: ItemsScreen, Icon: Tag },
   { name: 'Checkout', label: 'Sales Checkout', component: CheckoutScreen, Icon: CreditCard },
   { name: 'Staff', label: 'Performance', component: StaffScreen, Icon: BarChart3 },
   { name: 'Schedule', label: 'Schedule Notification ', component: ScheduleScreen, Icon: BellDot},
   { name: 'Branches', label: 'Inventory Transfer', component: BranchesScreen, Icon: Building },
-  { name: 'Dashboard', label: 'Reports', component: DashboardScreen, Icon: LayoutDashboard },
-  { name: 'Settings', label: 'Offline Settings', component: SettingsScreen, Icon: Settings }
+  { name: 'Users', label: 'Create Users', component: UsersScreen, Icon: Users },
+  { name: 'Settings', label: 'Settings', component: SettingsScreen, Icon: Settings }
+  
 ];
 
 function DrawerMenu({
@@ -77,7 +78,7 @@ function DrawerMenu({
   user,
   navigation,
 }: DrawerContentComponentProps & { logout: () => void; user: { username: string; role: string } }) {
-  const { version, brandName } = useBrand();
+  const { version, brandName, brandLogo } = useBrand();
   const styles = useMemo(makeStyles, [version]);
   return (
     <DrawerContentScrollView
@@ -85,8 +86,11 @@ function DrawerMenu({
       contentContainerStyle={{ flex: 1, paddingTop: 8 }}
     >
       <View style={styles.drawerHeader}>
+        {brandLogo ? (
+          <Image source={{ uri: brandLogo }} style={styles.drawerLogo} resizeMode="cover" />
+        ) : null}
         <Text style={styles.drawerTitle}>{brandName}</Text>
-        <Text style={styles.drawerSub}>{brandName}</Text>
+        <Text style={styles.drawerSub}>Mobile Retail Dashboard</Text>
       </View>
       {menuItems.map(({ name, label, Icon }) => (
         <DrawerItem
@@ -189,6 +193,7 @@ const makeStyles = () => StyleSheet.create({
     paddingHorizontal: 20, paddingVertical: 20,
     borderBottomWidth: 1, borderBottomColor: Theme.border, marginBottom: 8,
   },
+  drawerLogo: { width: 48, height: 48, borderRadius: 8, marginBottom: 12 },
   drawerTitle: { fontSize: 18, fontWeight: 'bold', color: Theme.gray900 },
   drawerSub: { fontSize: 12, color: Theme.mutedForeground, marginTop: 4 },
   drawerFooter: {

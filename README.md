@@ -2,7 +2,7 @@
 
 A white-label retail operations platform built with **Next.js** (API), **PostgreSQL** + **Drizzle ORM**, and an **Expo / React Native** mobile app (`dashboard-mobile/`). It covers sales, stock control, multi-branch transfers, scheduling, staff accountability (NFC check-ins), reporting, and offline-first POS use.
 
-Each purchasing client is a **brand** (tenant): it gets its own admin login, its own staff accounts, and its own data. Clients set their display name and one of six accent colors in Settings, and the whole app repaints with them.
+Each purchasing client is a **brand** (tenant): it gets its own admin login, its own staff accounts, and its own data. Clients set their display name, accent color (green, red, blue, khaki, slate, pink) and an optional logo in Settings, and the whole app repaints with them — including the signed-out landing, login and config screens.
 
 ---
 

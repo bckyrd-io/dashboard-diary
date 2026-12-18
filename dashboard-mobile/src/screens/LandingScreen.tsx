@@ -64,7 +64,7 @@ export default function LandingScreen() {
     }, [])
   );
 
-  const { version, brandName } = useBrand();
+  const { version, brandName, brandLogo } = useBrand();
   const styles = useMemo(makeStyles, [version]);
 
   const handleGetStarted = () => {
@@ -108,6 +108,9 @@ export default function LandingScreen() {
           {/* Hero Section */}
           <View style={styles.heroSection}>
             <View style={styles.logoContainer}>
+              {brandLogo ? (
+                <Image source={{ uri: brandLogo }} style={styles.heroLogo} resizeMode="cover" />
+              ) : null}
               <Text style={styles.logoLabel}>{brandName} </Text>
             </View>
             <Text style={styles.description}>
@@ -201,6 +204,7 @@ const makeStyles = () => StyleSheet.create({
   heroSection: { paddingTop: 40, paddingBottom: 40 },
   logoContainer: { flexDirection: 'column', alignItems: 'center', marginBottom: 24 },
   logoText: { fontSize: 40, marginRight: 12 },
+  heroLogo: { width: 88, height: 88, borderRadius: 12, marginBottom: 12 },
   logoLabel: { fontSize: 24, fontWeight: 'bold', color: Theme.primary },
   description: { fontSize: 16, color: '#4b5563', lineHeight: 24, marginBottom: 32 },
   buttonContainer: { flexDirection: 'column', gap: 12 },

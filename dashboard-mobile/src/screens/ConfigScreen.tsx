@@ -12,6 +12,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -86,7 +87,7 @@ export default function ConfigScreen() {
     }, [runHealthCheck])
   );
 
-  const { version } = useBrand();
+  const { version, brandName, brandLogo } = useBrand();
   const styles = useMemo(makeStyles, [version]);
 
   const handleSaveAndTest = async () => {
@@ -136,6 +137,15 @@ export default function ConfigScreen() {
 
       <ScrollView contentContainerStyle={styles.content}>
         <View style={[styles.shell, styles.shellNarrow]}>
+          {/* Brand identity — this screen is reachable before sign-in, so it
+              carries the same logo/name as Landing and Login. */}
+          <View style={styles.brandRow}>
+            {brandLogo ? (
+              <Image source={{ uri: brandLogo }} style={styles.brandLogo} resizeMode="cover" />
+            ) : null}
+            <Text style={styles.brandName}>{brandName}</Text>
+          </View>
+
           <Text style={styles.intro}>
             Choose how this device connects to the server. Your choice is saved
             on this device and can be changed any time from this screen.
@@ -268,6 +278,9 @@ const makeStyles = () => StyleSheet.create({
   content: { padding: 20, alignItems: 'center', paddingBottom: 40 },
   shell: { alignSelf: 'center' },
   shellNarrow: { width: '100%', maxWidth: 520 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+  brandLogo: { width: 36, height: 36, borderRadius: 6 },
+  brandName: { fontSize: 18, fontWeight: '700', color: Theme.foreground },
   intro: {
     fontSize: 14,
     color: Theme.mutedForeground,

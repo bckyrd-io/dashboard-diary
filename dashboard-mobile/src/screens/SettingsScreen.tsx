@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Alert, Platform, TouchableOpacity } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Alert, Platform, TouchableOpacity, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Check, Database, Download, Palette, Upload, Info, RefreshCw } from 'lucide-react-native';
+import { launchImageLibraryAsync, requestMediaLibraryPermissionsAsync } from 'expo-image-picker';
+import { manipulateAsync, SaveFormat, type Action } from 'expo-image-manipulator';
+import { Check, Database, Download, Palette, Upload, Info, RefreshCw, Trash2 } from 'lucide-react-native';
 import { ScreenHeader, Card, Button, Input } from '../components/ui';
 import { Theme } from '../constants/Theme';
 import { BRAND_ACCENTS, BRAND_ACCENT_KEYS, BRAND_ACCENT_LABELS, type BrandAccent } from '../constants/brandColors';
@@ -46,11 +48,12 @@ export default function SettingsScreen() {
     }, [refreshStatus])
   );
 
-  const { brandName, accent, version, saveBrand } = useBrand();
+  const { brandName, accent, brandLogo, version, saveBrand } = useBrand();
   const styles = useMemo(makeStyles, [version]);
 
   const [brandNameDraft, setBrandNameDraft] = useState(brandName);
   const [brandAccent, setBrandAccent] = useState<BrandAccent>(accent);
+  const [brandLogoDraft, setBrandLogoDraft] = useState<string | null>(brandLogo);
   const [savingBrand, setSavingBrand] = useState(false);
 
   // Keep the prefill in sync when the profile arrives/changes (server refresh
@@ -61,16 +64,55 @@ export default function SettingsScreen() {
   useEffect(() => {
     setBrandAccent(accent);
   }, [accent]);
+  useEffect(() => {
+    setBrandLogoDraft(brandLogo);
+  }, [brandLogo]);
+
+  const handlePickLogo = async () => {
+    try {
+      const permission = await requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Allow photo access to choose a brand logo.');
+        return;
+      }
+      const result = await launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+
+      // Downscale so the longest side is 512px (keeping aspect ratio) and
+      // JPEG-encode — the upload stays tiny and well under the server's cap.
+      const { width = 0, height = 0 } = asset;
+      const actions: Action[] = [];
+      if (width > 0 && height > 0 && Math.max(width, height) > 512) {
+        const scale = 512 / Math.max(width, height);
+        actions.push({
+          resize: { width: Math.round(width * scale), height: Math.round(height * scale) },
+        });
+      }
+      const manipulated = await manipulateAsync(asset.uri, actions, {
+        compress: 0.8,
+        format: SaveFormat.JPEG,
+        base64: true,
+      });
+      if (!manipulated.base64) {
+        Alert.alert('Logo not set', 'Could not read the selected photo. Please try another.');
+        return;
+      }
+      setBrandLogoDraft(`data:image/jpeg;base64,${manipulated.base64}`);
+    } catch (error) {
+      Alert.alert('Logo not set', error instanceof Error ? error.message : 'Could not read the photo.');
+    }
+  };
 
   const handleSaveBrand = async () => {
     setSavingBrand(true);
     try {
       const synced = await saveBrand(
-        { name: brandNameDraft, accent: brandAccent },
+        { name: brandNameDraft, accent: brandAccent, logo: brandLogoDraft },
         { sync: true }
       );
       if (synced) {
-        Alert.alert('Brand saved', 'Your brand name and color were saved to the server.');
+        Alert.alert('Brand saved', 'Your brand name, color and logo were saved to the server.');
       } else {
         Alert.alert(
           'Saved on this device only',
@@ -329,7 +371,7 @@ export default function SettingsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.sectionTitle}>Brand</Text>
                 <Text style={styles.sectionSubtitle}>
-                  Display name and accent color used across the app.
+                  Display name, accent color and logo used across the app.
                 </Text>
               </View>
             </View>
@@ -343,6 +385,39 @@ export default function SettingsScreen() {
               placeholder="e.g. Acme Retail"
               autoCapitalize="words"
             />
+
+            <Text style={[styles.inputLabel, { marginTop: 12 }]}>Logo</Text>
+            <View style={styles.logoRow}>
+              <View style={styles.logoPreview}>
+                {brandLogoDraft ? (
+                  <Image source={{ uri: brandLogoDraft }} style={styles.logoImage} resizeMode="cover" />
+                ) : (
+                  <Text style={styles.logoPlaceholder}>No logo</Text>
+                )}
+              </View>
+              <View style={styles.logoActions}>
+                <TouchableOpacity
+                  onPress={handlePickLogo}
+                  style={styles.logoBtn}
+                  activeOpacity={0.7}
+                  accessibilityLabel={brandLogoDraft ? 'Replace brand logo' : 'Choose brand logo'}
+                >
+                  <Upload size={14} color={Theme.primary} />
+                  <Text style={styles.logoBtnText}>{brandLogoDraft ? 'Replace' : 'Choose'}</Text>
+                </TouchableOpacity>
+                {brandLogoDraft ? (
+                  <TouchableOpacity
+                    onPress={() => setBrandLogoDraft(null)}
+                    style={styles.logoBtn}
+                    activeOpacity={0.7}
+                    accessibilityLabel="Remove brand logo"
+                  >
+                    <Trash2 size={14} color={Theme.destructive} />
+                    <Text style={[styles.logoBtnText, { color: Theme.destructive }]}>Remove</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
 
             <Text style={[styles.inputLabel, { marginTop: 12 }]}>Accent color</Text>
             <View style={styles.swatchRow}>
@@ -462,6 +537,21 @@ const makeStyles = () => StyleSheet.create({
   accountLabel: { fontSize: 13, color: Theme.mutedForeground },
   accountValue: { fontSize: 13, fontWeight: '600', color: Theme.foreground, maxWidth: '60%', textAlign: 'right' },
   inputLabel: { fontSize: 13, fontWeight: '600', color: Theme.gray700, marginBottom: 6 },
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  logoPreview: {
+    width: 64, height: 64, borderRadius: Theme.radius, backgroundColor: Theme.muted,
+    borderWidth: 1, borderColor: Theme.border, alignItems: 'center', justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  logoImage: { width: '100%', height: '100%' },
+  logoPlaceholder: { fontSize: 11, color: Theme.mutedForeground },
+  logoActions: { flexDirection: 'row', gap: 8 },
+  logoBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1,
+    borderColor: Theme.border, borderRadius: Theme.radius, paddingHorizontal: 12,
+    paddingVertical: 8, backgroundColor: Theme.background,
+  },
+  logoBtnText: { fontSize: 13, fontWeight: '600', color: Theme.foreground },
   swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 14 },
   swatchItem: { alignItems: 'center', gap: 6, width: 46 },
   swatch: {

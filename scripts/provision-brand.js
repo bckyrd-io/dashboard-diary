@@ -18,7 +18,7 @@
 //   --name <NAME>       display name shown across the app (required)
 //   --admin <USERNAME>  admin login for the brand (required)
 //   --password <PW>     admin password (or set BRAND_ADMIN_PASSWORD)
-//   --accent <COLOR>    one of green|blue|purple|orange|red|teal (default green)
+//   --accent <COLOR>    one of green|red|blue|khaki|slate|pink (default green)
 //   --branch <NAME>     first branch name (default: "<name> Main")
 //   --location <LOC>    first branch location (default: "Main")
 //   --email <EMAIL>     admin email (default: <admin>@<code-lowercased>.local)
@@ -33,7 +33,7 @@ config({ path: '.env.development.local' });
 config({ path: '.env.local' });
 config({ path: '.env' });
 
-const ACCENTS = ['green', 'blue', 'purple', 'orange', 'red', 'teal'];
+const ACCENTS = ['green', 'red', 'blue', 'khaki', 'slate', 'pink'];
 
 function parseArgs(argv) {
   const args = {};

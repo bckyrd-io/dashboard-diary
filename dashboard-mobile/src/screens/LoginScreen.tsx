@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   StyleSheet,
   useWindowDimensions,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -28,7 +29,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { version } = useBrand();
+  const { version, brandName, brandLogo } = useBrand();
   const styles = useMemo(makeStyles, [version]);
 
   const handleLogin = async () => {
@@ -55,6 +56,18 @@ export default function LoginScreen() {
         style={styles.flex}
       >
         <View style={[styles.centered, { width: isDesktopOrTablet ? '70%' : '100%' }]}>
+          {/* Brand: logo + name (falls back to the accent box + emoji) */}
+          <View style={styles.logoSection}>
+            <View style={styles.logoBox}>
+              {brandLogo ? (
+                <Image source={{ uri: brandLogo }} style={styles.logoImage} resizeMode="cover" />
+              ) : (
+                <Text style={styles.logoEmoji}>🛍️</Text>
+              )}
+            </View>
+            <Text style={styles.appName}>{brandName}</Text>
+          </View>
+
           {/* Card */}
           <View style={styles.card}>
             {/* Username */}
@@ -126,7 +139,9 @@ const makeStyles = () => StyleSheet.create({
   logoBox: {
     width: 80, height: 80, backgroundColor: Theme.primary,
     borderRadius: Theme.radius, alignItems: 'center', justifyContent: 'center', marginBottom: 16,
+    overflow: 'hidden',
   },
+  logoImage: { width: '100%', height: '100%' },
   logoEmoji: { fontSize: 36, color: '#fff' },
   appName: { fontSize: 28, fontWeight: 'bold', color: Theme.foreground },
   subtitle: { color: Theme.mutedForeground, marginTop: 4, fontSize: 15 },
